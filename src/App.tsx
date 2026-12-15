@@ -136,14 +136,25 @@ function App() {
   const exportGroupJson=async()=>{
     if(!group||isBusy)return;
     const groupId=group.id;
+    let failureCode="EXPORT-NETWORK";
     setIsBusy(true);setErrorMessage(null);setStatusMessage(null);
     try{
       const response=await fetch(`/api/groups/${encodeURIComponent(groupId)}/export`,{credentials:"same-origin",cache:"no-store"});
-      if(!response.ok)throw new Error("export");
+      if(!response.ok){
+        failureCode="EXPORT-HTTP-"+response.status;
+        const payload=await response.json().catch(()=>null) as {error?:{code?:string}}|null;
+        const code=payload?.error?.code;
+        if(code==="group_export_db")failureCode="EXPORT-DB";
+        if(code==="group_export_incomplete")failureCode="EXPORT-INCOMPLETE";
+        if(code==="group_export_integrity")failureCode="EXPORT-INTEGRITY";
+        throw new Error("export");
+      }
+      failureCode="EXPORT-FORMAT";
       if(!response.headers.get("content-type")?.includes("application/json"))throw new Error("export format");
       const raw=await response.text();
       const payload=JSON.parse(raw) as {schemaVersion?:number;group?:{id?:string};counts?:unknown};
       if(payload.schemaVersion!==1||payload.group?.id!==groupId||!payload.counts)throw new Error("export format");
+      failureCode="EXPORT-SAVE";
       const blob=new Blob([raw],{type:"application/json"});
       const url=URL.createObjectURL(blob);
       const link=document.createElement("a");
@@ -154,7 +165,7 @@ function App() {
         link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
       }
       setStatusMessage("JSONのダウンロードを開始しました。");
-    }catch{setErrorMessage("麻雀データをダウンロードできませんでした。");}
+    }catch{setErrorMessage(`麻雀データをダウンロードできませんでした。（${failureCode}）`);}
     finally{setIsBusy(false);}
   };
   const exportBackup=async()=>{setIsBusy(true);setErrorMessage(null);const r=await services.exportBackup.execute();if(!r.ok)setErrorMessage(r.error.userMessage??"バックアップを作成できませんでした。");else{const blob=new Blob([r.value],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`mahjong-score-backup-${getLocalDateValue()}.json`;a.click();URL.revokeObjectURL(url);setStatusMessage("バックアップを保存しました。");}setIsBusy(false);};

@@ -193,3 +193,7 @@ Phase 3機能は実装上Phase 2と連続して前倒し実装し、Issue #145�
 会社のSE向けUser Testは新しいPhaseではなく **Phase 3 Release Candidate Gate** とする。ReadinessはIssue #165で管理する。
 
 PWA #160と長期性能試験 #137は4 Phaseとは別のCross-Phase Backlog。
+
+## REQ-015｜Group麻雀データJSON出力（#372）
+
+既存の成績閲覧権限を持つSystem Admin・対象Group Admin・Memberは、Homeから選択Groupの全期間の保存済み麻雀データ（active/finalized）をJSONとして取得できる。未ログイン・非許可Groupを拒否し、認証情報を含めない。保存値・参照関係・ルールを保持し、出力時にデータを変更しない。詳細はFUNC-012 / FILE-002。旧REQ-012の端末Backup/Restoreとは別機能であり、復元や分析画面は対象外。

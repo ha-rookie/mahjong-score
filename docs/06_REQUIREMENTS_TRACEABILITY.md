@@ -62,3 +62,9 @@ Requirement -> Design ID -> Issue/PR -> Implementation -> Test -> Evidence -> St
 Phase 2は、単にcodeがmainへ存在することではなく、PR CI / Preview D1 / Production deploy / smartphone review / recovery rehearsal等のEvidenceと接続して完了判定する。
 
 Phase 2 completion audit: Issue #145。
+
+## #372 JSON export
+
+| Requirement | Design | Issue | Implementation | Test |
+| --- | --- | --- | --- | --- |
+| REQ-015 | FUNC-012 / SCR-008 / FILE-002 / SEC-008 | #372 | App.tsx / worker.ts / worker/group-json-export.ts | tests/group-json-export.test.ts / 通常CI（結果はPRで記録） |

@@ -202,3 +202,7 @@ Player invitationはAuthentication providerとは独立したApplication invitat
 - Security Headers: #156 / PR #157、main run #36071486621
 - D1 recovery guardrails: #158 / PR #159、Preview rehearsal run #36072191864
 - PWA: Phase 3以降へDeferred（#160）
+
+## SEC-008｜Group JSON export（#372）
+
+FILE-002は既存成績閲覧認可canUseGroupを再利用する。System Admin・対象Group Admin・Memberのみ。すべてのSELECTを対象Group IDで制限し、明示列でPlayerの認証紐付けや認証用テーブル、token/secretを出力しない。保存済み自由記述は麻雀データとして維持。no-store、固定安全なファイル名、エラー固定文言（DB例外を返さない）、データ書込なし。ファイルは利用者端末へ保存し外部送信しない。

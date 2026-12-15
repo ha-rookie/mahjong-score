@@ -1,5 +1,11 @@
 type Row = Record<string, unknown>;
 
+export class GroupExportError extends Error {
+  constructor(readonly code: "group_export_db" | "group_export_incomplete" | "group_export_integrity") {
+    super(code);
+  }
+}
+
 // Every query uses the selected Group, including indirect references. Never SELECT *.
 const queries = {
   group: "SELECT id,name,starting_points,return_points,chip_rate,version,created_at,updated_at FROM groups WHERE id=?",
@@ -25,14 +31,16 @@ const queries = {
 export async function readGroupJsonExport(db: D1Database, groupId: string) {
   const keys = Object.keys(queries) as (keyof typeof queries)[];
   // D1 batch executes the SELECTs in one transaction; no per-session round trips.
-  const results = await db.batch<Row>(keys.map(key => db.prepare(queries[key]).bind(groupId)));
+  const results = await db.batch<Row>(keys.map(key => db.prepare(queries[key]).bind(groupId))).catch(() => {
+    throw new GroupExportError("group_export_db");
+  });
   if (results.length !== keys.length || results.some(result => !result.success || !Array.isArray(result.results))) {
-    throw new Error("Incomplete export");
+    throw new GroupExportError("group_export_incomplete");
   }
   const rows = Object.fromEntries(keys.map((key, index) => [key, results[index].results])) as Record<keyof typeof queries, Row[]>;
   const { group, ...data } = rows;
   if (group.length === 0) {
-    if (Object.values(data).some(values => values.length !== 0)) throw new Error("Inconsistent export");
+    if (Object.values(data).some(values => values.length !== 0)) throw new GroupExportError("group_export_integrity");
     return null;
   }
   const players = new Set(data.players.map(p => p.id));
@@ -48,7 +56,7 @@ export async function readGroupJsonExport(db: D1Database, groupId: string) {
       data.gameResults.some(r => !games.has(r.game_id) || !players.has(r.player_id)) ||
       data.gameTags.some(t => !games.has(t.game_id) || (t.player_id !== null && !players.has(t.player_id))) ||
       [...data.chipResults, ...data.sessionParticipantNotes].some(r => !sessions.has(r.session_id) || !players.has(r.player_id))) {
-    throw new Error("Inconsistent export");
+    throw new GroupExportError("group_export_integrity");
   }
   return {
     schemaVersion: 1,

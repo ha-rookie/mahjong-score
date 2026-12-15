@@ -346,3 +346,7 @@ Phase 2最終smokeはIssue #145で管理する。
 - All-time aggregateは総履歴量に応じた増加を許容するが、N+1 queryへ戻らないこと
 - local benchmarkはremote D1 billing / rows-readの代替指標として扱わないこと
 - final User-facing判定はD1復旧後のProduction smartphone felt-performanceで行うこと
+
+## #372｜Group JSON export acceptance
+
+合成データでA1: 全3役割・空Group・JSON形式/件数/ID、A2: 3人/4人回し・同点順位/ラス・inactive/historical Player・Sessionルール/チップ/メモ/タグ・active/finalized・複数Group、A3: 匿名/非許可Group拒否・認証列除外・読取前後不変、A4: DB失敗/参照不整合で成功ファイルなし・既存UI/認証維持・二重操作抑止、A5: 通常PR CI lint/test/build/migration guard等。新規実環境試験・本番データ取得・認証再試験は行わない。

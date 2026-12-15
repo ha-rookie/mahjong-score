@@ -71,6 +71,32 @@ try {
   const fixture=path.join(work,"fixture.sql");
   fs.writeFileSync(fixture,sql.join("\n"));
   run(["d1","execute","DB",...common,"--file",fixture]);
+  // On synthetic local D1 only, expose the actual SQL error hidden by the
+  // production-safe classifier. Use the identical source SQL and bound value.
+  const {getPlatformProxy}=await import("wrangler");
+  const ts=(await import("typescript")).default;
+  const source=fs.readFileSync(path.join(root,"src/worker/group-json-export.ts"),"utf8");
+  const compiled=ts.transpileModule(source+"\nexport { queries };",{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
+  const {queries}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+  const proxy=await getPlatformProxy({configPath,persist:{path:path.join(persist,"v3")}});
+  try {
+    const db=proxy.env.DB;
+    const statements=()=>Object.entries(queries).map(([key,sql])=>({key,statement:db.prepare(sql).bind("g-local")}));
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM groups WHERE id=?").bind("g-local").first("n"),1,"probe must read seeded synthetic D1");
+    try {
+      const results=await db.batch(statements().map(x=>x.statement));
+      assert.equal(results.length,Object.keys(queries).length);
+      console.log("EXPORT-PROBE BATCH PASS");
+    } catch(error) {
+      console.error("EXPORT-PROBE BATCH FAIL:",String(error?.message??error),String(error?.cause?.message??""));
+      for(const {key,statement} of statements()){
+        try{await statement.all();console.log("EXPORT-PROBE QUERY PASS:",key);}
+        catch(queryError){console.error("EXPORT-PROBE QUERY FAIL:",key,String(queryError?.message??queryError),String(queryError?.cause?.message??""));}
+      }
+      // Continue to the actual Worker endpoint to confirm the failure is not proxy-only.
+    }
+  } finally {await proxy.dispose();}
+
   const port=await getPort(),origin="http://127.0.0.1:"+port;
   worker=spawn(cli,["dev",...common,"--ip","127.0.0.1","--port",String(port)],{cwd:root,env,stdio:["ignore","pipe","pipe"]});
   for(const stream of [worker.stdout,worker.stderr])stream.on("data",b=>{workerLog=(workerLog+b.toString()).slice(-12000);});

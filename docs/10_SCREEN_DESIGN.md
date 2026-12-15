@@ -296,3 +296,7 @@ Phase 1ではDB ColumnをN/Aとし、Use Case / Domain / localStorage modelと�
 - 320px以上で横スクロールさせない
 - 指標は小さな固定4列へ詰め込まず、個票内で読みやすい2列/可変gridを利用する
 - touch targetは既存UI ruleを維持する
+
+## SCR-008｜D1 JSON出力の追加（#372）
+
+既存Homeのデータ保全欄に「JSONダウンロード」を1つ追加。D1で選択Groupを閲覧できる全Memberに表示する。全期間の保存済みデータである旨を表示し、通信中は既存isBusyで二重操作を抑止。失敗は既存エラー表示、成功時はダウンロード開始を通知。新画面・追加権限設定・既存localStorage Backup/Restore変更なし。FILE-002参照。

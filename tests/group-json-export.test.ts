@@ -180,13 +180,17 @@ test("A4: DB failures and broken references never produce a download",async()=>{
     let response=await get(db,"g1","member");
     assert.equal(response.status,503);
     assert.equal(response.headers.get("content-disposition"),null);
-    assert.doesNotMatch(await response.text(),/test DB failure/);
+    const error=await response.json() as {error:{code:string;message:string}};
+    assert.equal(error.error.code,"group_export_db");
+    assert.doesNotMatch(JSON.stringify(error),/test DB failure/);
     db.failBatch=false;
     // Deliberately corrupt a cross-session reference using only synthetic fixture.
     db.run("UPDATE games SET segment_id='seg-s-other' WHERE id='game-s3'");
     response=await get(db,"g1","member");
     assert.equal(response.status,503);
     assert.equal(response.headers.get("content-disposition"),null);
+    const integrity=await response.json() as {error:{code:string}};
+    assert.equal(integrity.error.code,"group_export_integrity");
   }finally{db.sqlite.close();}
 });
 
@@ -194,6 +198,8 @@ test("A4: existing Home D1 download uses busy guard and no admin-only condition"
   const source=readFileSync("src/App.tsx","utf8");
   assert.match(source,/if\(!group\|\|isBusy\)return;/);
   assert.match(source,/disabled=\{isBusy\} onClick=\{\(\)=>void exportGroupJson\(\)\}>JSONダウンロード/);
-  assert.match(source,/if\(!response\.ok\)throw new Error\("export"\)/);
+  assert.match(source,/if\(!response\.ok\)\{/);
+  assert.match(source,/EXPORT-DB/);
+  assert.match(source,/EXPORT-SAVE/);
   assert.match(source,/バックアップ復元/);
 });

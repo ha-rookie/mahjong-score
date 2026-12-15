@@ -206,3 +206,7 @@ Event -> UI validation -> Use Case -> Domain -> Repository -> Persistence -> Res
 - Player個票専用read APIは1回のaggregate queryを基本とし、Game/Session単位N+1を導入しない
 - D1 schema / migrationは変更しない
 - 初版では月別推移、Chip推移、直近N半荘、連勝/連続ラス、最高/最低記録を扱わない
+
+## FUNC-012｜Group JSON export
+
+REQ-015。Homeの既存データ保全欄から、閲覧可能な選択Groupの全期間の保存済みデータを取得する。active/finalized双方、未保存入力は対象外。既存の成績・順位・ラス・チップ・ルールを再計算せずFILE-002に格納する。出力失敗は明示し、部分ファイルを成功扱いしない。DB変更・外部連携・リストアなし。

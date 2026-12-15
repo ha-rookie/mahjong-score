@@ -259,3 +259,7 @@ Semantics:
 - rate/average display values are derived by the UI and are not persisted
 - one aggregate query is the default implementation; no per-Game/per-Session N+1 reads
 - no D1 schema / migration change
+
+## FILE-002｜Group JSON export v1（#372）
+
+GET `/api/groups/:groupId/export`。既存認証・canUseGroup、全閲覧可能Member、401/403/404/失敗503、UTF-8 application/json、Cache-Control: no-store、attachment filename=mahjong-score.json。既存Group単位、全期間、保存済みactive/finalized。`schemaVersion: 1`, `exportedAt` (ISO-8601), `counts`（各データ配列件数、groupは1）, `group`, `players`, `groupPlayers`, `sessions`, `participantSegments`, `segmentPlayers`, `games`, `gameResults`, `chipResults`, `gameTags`, `sessionParticipantNotes`。行のキーは保存列名（snake_case）、明示列のみ。Group/Sessionルール、ID・FK・日時・version、seat_order/sequence、rank/placement/is_last/score_point、chip_count、note/tag_order/typeを保存値のまま保持。playersは所属（inactive含む）と履歴参照先の和集合、id/display_name/created_at/updated_atのみ。単一read-only D1 batch、固定クエリ数・安定順、参照不整合や取得失敗は503で部分出力なし。参加者構成から3/4人回しを区別し、局ローテーション等未記録値は生成しない。認証用user_id等、認証テーブルなし。旧FILE-001と互換の復元形式ではない。

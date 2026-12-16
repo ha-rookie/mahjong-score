@@ -177,22 +177,31 @@ try {
   const page=(method,params)=>send(method,params,sessionId);
   const evaluate=async expression=>{
     const result=await page("Runtime.evaluate",{expression,returnByValue:true});
-    if(result.exceptionDetails)throw new Error("Browser evaluation failed");
+    if(result.exceptionDetails)throw new Error("Browser evaluation failed: "+expression+" :: "+(result.exceptionDetails.exception?.description??result.exceptionDetails.text));
     return result.result.value;
   };
 
+  await page("Page.enable");
+  await page("Runtime.enable");
   await page("Network.enable");
   const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-browser"),url:origin+"/",httpOnly:true});
   assert.equal(cookie.success,true);
   await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if(window.__analysisDelay&&url.includes("format=3")){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
   await page("Page.navigate",{url:origin+"/"});
-  const click=async(label)=>{const match="Array.from(document.querySelectorAll('button')).find(b=>b.textContent?.trim()==="+JSON.stringify(label)+")";await wait(()=>evaluate("Boolean("+match+")"),label,45000);await evaluate("("+match+").click()");};
-  const toggle=async(label)=>{const match="Array.from(document.querySelectorAll('.analysis-toggle')).find(b=>b.textContent?.startsWith("+JSON.stringify(label)+"))";await wait(()=>evaluate("Boolean("+match+")"),label);await evaluate("("+match+").click()");};
+  // Select and click within the same JS task to avoid a DOM replacement between CDP calls.
+  const clickMatch=async(selector,label,prefix=false)=>{
+    const expression="(()=>{const b=Array.from(document.querySelectorAll("+JSON.stringify(selector)+")).find(b=>!b.disabled&&"+(prefix?"b.textContent?.trim().startsWith(":"b.textContent?.trim()===(")+JSON.stringify(label)+"));if(!b)return false;b.click();return true;})()";
+    await wait(()=>evaluate(expression),label,45000);
+    console.log("ANALYSIS-BROWSER CLICK PASS: "+label);
+  };
+  const click=label=>clickMatch("button",label);
+  const toggle=label=>clickMatch(".analysis-toggle",label,true);
   const has=t=>evaluate("document.querySelector('.player-analysis')?.textContent.includes("+JSON.stringify(t)+")");
   await click("通算成績を見る");
   await click("合成p1");
   await wait(()=>evaluate("Boolean(document.querySelector('.player-analysis')&&document.querySelector('.player-performance-detail__summary'))"),"player detail");
+  assert.equal(await evaluate("Array.isArray(window.__analysisCalls)"),true,"analysis fetch instrumentation installed before navigation");
   assert.equal(await evaluate("window.__analysisCalls.length"),0);
   await toggle("成績推移");
   await wait(()=>evaluate("Boolean(document.querySelector('.analysis-trend'))"),"real analysis SVG");
@@ -213,6 +222,7 @@ try {
   await sleep(1600);
   assert.ok(await evaluate("document.querySelector('.analysis-formats button[aria-pressed=true]')?.textContent==='4人回し'"));
   assert.ok(await has("選択期間全体 · 2半荘"));
+  assert.ok(await evaluate("document.querySelectorAll(\".analysis-panel\")[1]?.querySelector(\".analysis-stat\")?.textContent.includes(\"+20\")"),"late 3-person result must not overwrite 4-person points");
   await evaluate("window.__analysisFail=true;window.__analysisDelay=false");
   await click("全体");
   await wait(()=>has("詳細分析を読み込めませんでした。"),"failure state");

@@ -358,3 +358,6 @@ Phase 2最終smokeはIssue #145で管理する。
 ### D1 SQL制限の回帰
 
 旧players SQLは6項のUNIONであり、実local D1で `too many terms in compound SELECT` を再現（他10 SQL成功）。単一SELECT＋6 EXISTSに置換し、同一Groupの所属・segment・result・chip・tag・note参照の和集合と順序・明示列を維持する。実D1 batch probeは失敗時に合成データの例外を記録して試験を失敗させ、実APIとChromiumファイル保存もすべて成功必須。6参照元の独立性と他Group除外、DB不変を回帰で確認。本番の同一原因は推定であり本番解消判定は別管理。
+
+## #375 追加分析の受入 A1〜A5
+A1 既存一覧/個票/期間/認可/JSON非回帰。A2 合成独立期待値：空/単一/ゼロ/同点ラス/3・4混在/途中参加/順序/直近不足/期間境界/長期縮約/Chip単位/欠測。A3 隔離local Workers/D1 API（全3役割・他Group・不正・空・DB不変、2 SELECT以下）、実Chromium開閉・期間・形式・空・エラー・応答競合・320px/通常幅、既存JSON回帰。A4 既存5y/10y性能12ケース維持、新分析合成5y/10y実API、応答点数・クエリ数・実測時間、remote billing推定禁止。A5 通常App/Performance CI・lint/test/build・固定14file・DB guard、個人実績転記なし。既存自動配信承認別、pending>0 STOP。未実施検証をPASS扱いしない。

@@ -68,3 +68,6 @@ Phase 2 completion audit: Issue #145。
 | Requirement | Design | Issue | Implementation | Test |
 | --- | --- | --- | --- | --- |
 | REQ-015 | FUNC-012 / SCR-008 / FILE-002 / SEC-008 | #372 | App.tsx / worker.ts / worker/group-json-export.ts | tests/group-json-export.test.ts / 通常CI（結果はPRで記録） |
+
+## #375 | REQ-005 拡張
+FUNC-011 / SCR-009 の追加分析 → performance-analysis read IF → #375 契約 A〜F → tests/player-performance-analysis.test.ts / scripts/test-player-performance-analysis-runtime.mjs → A1〜A5 通常CI・固定HEAD受入（未実行時は未確認）。既存一覧・DB・入力・認証・FILE-002を保持。

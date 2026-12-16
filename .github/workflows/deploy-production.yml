@@ -48,6 +48,9 @@ jobs:
       - name: Verify Group JSON download in isolated local Worker and Chromium
         run: node scripts/test-group-export-runtime.mjs
 
+      - name: Verify Player performance analysis in isolated local Worker and Chromium
+        run: node scripts/test-player-performance-analysis-runtime.mjs
+
       - name: Verify generated Production D1 binding
         run: npm run db:binding:guard
 

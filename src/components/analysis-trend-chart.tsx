@@ -21,7 +21,7 @@ export function AnalysisTrendChart({series,labels,axisLabel,ariaLabel}:{series:r
   const step=niceStep(high-low||4),lo=low===high?-step:Math.floor(low/step)*step,hi=low===high?step:Math.ceil(high/step)*step;
   const ticks=Array.from({length:Math.round((hi-lo)/step)+1},(_,i)=>lo+i*step);
   const x=(i:number)=>51+214*i/labels.length,y=(v:number)=>23+128*(hi-v)/(hi-lo);
-  const axisIndices=[...new Set([0,Math.ceil(labels.length/2),labels.length])];
+  const axisIndices=[...new Set([0,...(labels.length>1?[Math.ceil(labels.length/2)]:[]),labels.length])];
   const visible=series.map((s,i)=>({...s,...styleAt(i),index:i})).filter(s=>chosen===null||s.id===chosen);
   const endpoints=visible.flatMap(s=>{const v=s.values.at(-1);return typeof v==="number"?[{id:s.id,index:s.index,position:y(v),value:v,label:s.label,color:s.color}]:[];}).sort((a,b)=>a.position-b.position);
   const canLabel=endpoints.length<=5&&endpoints.every((p,i)=>i===0||p.position-endpoints[i-1].position>=14);
@@ -38,7 +38,7 @@ export function AnalysisTrendChart({series,labels,axisLabel,ariaLabel}:{series:r
         {paths(s.values).map((p,i)=><polyline key={i} points={p} fill="none" stroke={s.color} strokeWidth={s.emphasis?3.2:2.2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round"/>)}
         {s.values.map((v,i)=>v===null?null:<Marker key={i} x={x(i+1)} y={y(v)} color={s.color} kind={s.marker}/>)}
       </g>)}
-      {endpoints.map((p,i)=>canLabel?<text key={p.id} className="analysis-endpoint" x="270" y={p.position+3} fill={p.color}>{p.index+1} {signed(p.value)}</text>:<g key={p.id}><line x1="265" y1={p.position} x2="273" y2={23+i*128/Math.max(1,endpoints.length-1)} stroke={p.color} opacity=".6"/><text className="analysis-endpoint" x="276" y={26+i*128/Math.max(1,endpoints.length-1)} fill={p.color}>{p.index+1}</text></g>)}
+      {endpoints.length>8?null:endpoints.map((p,i)=>canLabel?<text key={p.id} className="analysis-endpoint" x="270" y={p.position+3} fill={p.color}>{p.index+1} {signed(p.value)}</text>:<g key={p.id}><line x1="265" y1={p.position} x2="273" y2={23+i*128/Math.max(1,endpoints.length-1)} stroke={p.color} opacity=".6"/><text className="analysis-endpoint" x="276" y={26+i*128/Math.max(1,endpoints.length-1)} fill={p.color}>{p.index+1}</text></g>)}
       {axisIndices.map(i=><text key={i} className="analysis-axis-label" x={x(i)} y="169" textAnchor={i===0?"start":i===labels.length?"end":"middle"}>{i===0?"開始":labels[i-1]}</text>)}
       <text className="analysis-axis-label" x="158" y="190" textAnchor="middle">{axisLabel}</text>
     </svg>
@@ -46,4 +46,4 @@ export function AnalysisTrendChart({series,labels,axisLabel,ariaLabel}:{series:r
     {series.length>6?<label className="analysis-series-select">表示系列<select value={chosen??""} onChange={e=>setIsolated(e.target.value||null)}><option value="">全系列</option>{series.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}</select></label>:null}
   </div>;
 }
-export const pointTone=(v:number|null)=>v===null||v===0?"":v>0?"analysis-positive":"analysis-negative";
+const pointTone=(v:number|null)=>v===null||v===0?"":v>0?"analysis-positive":"analysis-negative";

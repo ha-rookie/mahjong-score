@@ -93,7 +93,7 @@ try {
         try{await statement.all();console.log("EXPORT-PROBE QUERY PASS:",key);}
         catch(queryError){console.error("EXPORT-PROBE QUERY FAIL:",key,String(queryError?.message??queryError),String(queryError?.cause?.message??""));}
       }
-      // Continue to the actual Worker endpoint to confirm the failure is not proxy-only.
+      throw error; // A failed probe cannot be accepted even if a later check succeeds.
     }
   } finally {await proxy.dispose();}
 

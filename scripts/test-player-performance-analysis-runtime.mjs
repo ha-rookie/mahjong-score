@@ -247,7 +247,7 @@ try {
   await page("Network.enable");
   const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-browser"),url:origin+"/",httpOnly:true});
   assert.equal(cookie.success,true);
-  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.__compareDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if((window.__analysisDelay&&url.includes("format=3"))||(window.__compareDelay&&url.includes("/players/p2/"))){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
+  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.__compareDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if((window.__analysisDelay&&url.includes("format=3"))||(window.__compareDelay&&url.includes("/players/p2/"))){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}const response=await original(...args);if(window.__trendFixture&&url.includes("format=all")&&response.ok){const payload=await response.json();payload.analysis.trend=window.__trendFixture;return new Response(JSON.stringify(payload),{status:200,headers:{"content-type":"application/json"}});}return response;};})();`});
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
   await page("Page.navigate",{url:origin+"/"});
   // Select and click within the same JS task to avoid a DOM replacement between CDP calls.
@@ -309,7 +309,7 @@ try {
   await wait(()=>has("100半荘換算pt"),"compare");
   assert.equal(await evaluate("window.__analysisCalls.length"),callsBefore+1);
   await evaluate("document.querySelectorAll('.player-analysis .analysis-panel')[6].querySelectorAll('details').forEach(d=>d.open=true)");
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.player-analysis .analysis-panel')).every(p=>Array.from(p.querySelectorAll('.analysis-primary')).some(e=>e.getBoundingClientRect().height>0))"),"all 9 sections contain visible primary metrics");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.player-analysis .analysis-panel')).every(p=>Array.from(p.querySelectorAll('.analysis-primary')).some(e=>e.getBoundingClientRect().height>0||Array.from(e.children).some(child=>child.getBoundingClientRect().height>0)))"),"all 9 sections contain visible primary metrics");
   assert.ok(await evaluate("document.querySelectorAll('.analysis-compare-row.analysis-primary').length===3"));
   await evaluate("window.__analysisFail=true");
   await selectCompare("p3");await wait(()=>has("比較を読み込めませんでした。"),"compare failure");
@@ -330,6 +330,28 @@ try {
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"extended 420px overflow");
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"extended 320px overflow");
+  // Exercise rendering edge cases with synthetic response projections only; no DB writes.
+  // The real local API and read-only snapshot have already been verified above.
+  const projection=async(points)=>{
+    await evaluate("window.__trendFixture="+JSON.stringify({unit:"month",points}));
+    await click("3人");
+    await wait(()=>has("活動頻度は全体形式のみ"),"fixture switch");
+    await click("全体");
+    await wait(()=>evaluate("document.querySelector('.player-analysis .analysis-chart-series[data-series=final]')!==null"),"fixture graph");
+    await wait(()=>evaluate("document.querySelector('.player-analysis .analysis-chart .analysis-legend-item[data-series=final] strong')?.textContent==="+JSON.stringify(points.at(-1).final===null?"—":(points.at(-1).final>0?"+":"")+points.at(-1).final+"pt")),"fixture endpoint");
+  };
+  await projection([{label:"2026-01",mahjong:0,chip:0,final:0}]);
+  await verifyChart(".player-analysis .analysis-chart",3);
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.player-analysis .analysis-chart-series')).every(g=>g.querySelector('polyline').getAttribute('points').split(' ').length===2)"));
+  await projection([{label:"2026-01",mahjong:8,chip:null,final:null},{label:"2026-02",mahjong:-8,chip:4,final:-4},{label:"2026-03",mahjong:4,chip:null,final:null},{label:"2026-04",mahjong:0,chip:0,final:0}]);
+  assert.ok(await evaluate("document.querySelectorAll('.player-analysis .analysis-chart-series[data-series=chip] polyline').length===3"));
+  await verifyChart(".player-analysis .analysis-chart",3);
+  await projection(Array.from({length:120},(_,i)=>({label:String(2016+Math.floor(i/12))+"-"+String(i%12+1).padStart(2,"0"),mahjong:i-60,chip:60-i,final:0})));
+  assert.equal(await evaluate("document.querySelector('.player-analysis .analysis-chart-series[data-series=mahjong] polyline').getAttribute('points').split(' ').length"),121);
+  await verifyChart(".player-analysis .analysis-chart",3);
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"120 points 320px overflow");
+  await evaluate("window.__trendFixture=null");
+  console.log("ANALYSIS-UI-379 EDGE PASS: one point/all zero, tied endpoints, crossed/missing series and 120 points");
   await click("年間");
   await wait(()=>evaluate("Boolean(document.querySelector('select[aria-label=\"個人成績の年\"]'))"),"year selector");
   await evaluate("(()=>{const el=document.querySelector('select[aria-label=\"個人成績の年\"]');el.value='2025';el.dispatchEvent(new Event('change',{bubbles:true}));})()");

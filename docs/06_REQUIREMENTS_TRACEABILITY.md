@@ -71,3 +71,6 @@ Phase 2 completion audit: Issue #145。
 
 ## #375 | REQ-005 拡張
 FUNC-011 / SCR-009 の追加分析 → performance-analysis read IF → #375 契約 A〜F → tests/player-performance-analysis.test.ts / scripts/test-player-performance-analysis-runtime.mjs → A1〜A5 通常CI・固定HEAD受入（未実行時は未確認）。既存一覧・DB・入力・認証・FILE-002を保持。
+
+## #376 | REQ-005 追加分析
+FUNC-011 / SCR-009 および確定Session明細 → extended opt-in IF → C0〜C6 (7788435133) → player-performance-analysis / session-result-metrics / runtime tests → G1〜G5。入力・保存・既存DTO・DB不変、技術受入前は未確認。

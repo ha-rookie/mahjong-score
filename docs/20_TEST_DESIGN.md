@@ -361,3 +361,6 @@ Phase 2最終smokeはIssue #145で管理する。
 
 ## #375 追加分析の受入 A1〜A5
 A1 既存一覧/個票/期間/認可/JSON非回帰。A2 合成独立期待値：空/単一/ゼロ/同点ラス/3・4混在/途中参加/順序/直近不足/期間境界/長期縮約/Chip単位/欠測。A3 隔離local Workers/D1 API（全3役割・他Group・不正・空・DB不変、2 SELECT以下）、実Chromium開閉・期間・形式・空・エラー・応答競合・320px/通常幅、既存JSON回帰。A4 既存5y/10y性能12ケース維持、新分析合成5y/10y実API、応答点数・クエリ数・実測時間、remote billing推定禁止。A5 通常App/Performance CI・lint/test/build・固定14file・DB guard、個人実績転記なし。既存自動配信承認別、pending>0 STOP。未実施検証をPASS扱いしない。
+
+## #376 G1〜G5
+契約7788435133のG1〜G5。既存DTO/保存/入力/DB/認証/JSON非回帰、独立期待値（順位同点/欠測/組合せ/途中参加/同日/ゼロ月/週月境界/訂正終点/比較）、実local D1 3役割・Group境界・2 SELECT・読前後一致、Chromium 320/420px・旧#375と新区画/比較競合/確定Session推移・active非表示、5y/10y extended/比較/DTO・既存12ケース、通常CI/固定17file。未実施は未受入。本人操作・実データ・追加配信なし。

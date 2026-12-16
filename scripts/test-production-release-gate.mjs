@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {spawnSync} from "node:child_process";
 import { assertReleaseTopology } from "./production-release-policy.mjs";
 import {
   verifyReleaseContext,verifyEnvironment,verifyNoEarlierRelease,
@@ -211,4 +214,41 @@ test("Preflight checks migration approval syntax, not stale source baseline",()=
     "0012_new_feature.sql,0012_new_feature.sql",
     "0014_unknown.sql","", "0012_new_feature.sql,",
   ])assert.throws(()=>verifyMigrationApprovalSyntax(bad,source),/DENIED/);
+});
+
+test("Automatic production release is code-only: exact ledger passes, any pending migration stops before apply",()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"auto-release-guard-"));
+  const response=path.join(dir,"ledger.json"),state=path.join(dir,"plan.json");
+  const actualSource=fs.readdirSync("migrations").filter(x=>x.endsWith(".sql")).sort();
+  const auto=fs.readFileSync(".github/workflows/deploy-automatic-production.yml","utf8");
+  const guardBefore=auto.indexOf("check-production-auto-release-migrations.mjs before");
+  const apply=auto.indexOf("run: npm run db:migrate:prod");
+  const guardAfter=auto.indexOf("check-production-auto-release-migrations.mjs after");
+  const deploy=auto.indexOf("run: npx wrangler deploy");
+  assert.ok(guardBefore>=0&&apply>guardBefore&&guardAfter>apply&&deploy>guardAfter);
+  const run=(phase,names)=>{
+    fs.writeFileSync(response,JSON.stringify(ledger(names)));
+    return spawnSync(process.execPath,["scripts/check-production-auto-release-migrations.mjs",phase,response,state],{encoding:"utf8"});
+  };
+  try{
+    // Valid complete ledger; no new migration may be inferred as approved.
+    const good=run("before",actualSource);
+    assert.equal(good.status,0,good.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(state,"utf8")).pending,[]);
+    assert.equal(run("after",actualSource).status,0);
+    for(const incomplete of [actualSource.slice(0,-1),actualSource.slice(0,-2)]){
+      fs.rmSync(state,{force:true});
+      const denied=run("before",incomplete);
+      assert.notEqual(denied.status,0);
+      assert.match(denied.stderr,/pending migrations require a separately approved release/);
+      assert.equal(fs.existsSync(state),false);
+    }
+    const wrong=run("before",[...actualSource.slice(0,-1),"9999_unknown.sql"]);
+    assert.notEqual(wrong.status,0);
+    assert.equal(fs.existsSync(state),false);
+    assert.equal(run("before",actualSource).status,0);
+    assert.notEqual(run("after",actualSource.slice(0,-1)).status,0);
+    fs.writeFileSync(state,JSON.stringify({source:actualSource,applied:actualSource.slice(0,-1),pending:actualSource.slice(-1)}));
+    assert.notEqual(run("after",actualSource).status,0);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

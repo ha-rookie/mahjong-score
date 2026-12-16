@@ -45,6 +45,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify Group JSON download in isolated local Worker and Chromium
+        run: node scripts/test-group-export-runtime.mjs
+
       - name: Verify generated Production D1 binding
         run: npm run db:binding:guard
 

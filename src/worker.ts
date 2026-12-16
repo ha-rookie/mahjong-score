@@ -5,7 +5,7 @@ import { requestCorrelationId, writeAuditLog } from "./worker/audit";
 import { handleLineFreePasskey } from "./worker/auth/passkey-line-free-http";
 import { handleS2BPasskeyRequest } from "./worker/auth/passkey-http";
 import {createPasskeyRecoveryGrant} from "./worker/auth/passkey-recovery";
-import { readGroupJsonExport } from "./worker/group-json-export";
+import { GroupExportError, readGroupJsonExport } from "./worker/group-json-export";
 interface Env { DB: D1Database; ASSETS: Fetcher; LINE_CHANNEL_ID?: string; LINE_CHANNEL_SECRET?: string; AUTH_SESSION_SECRET?: string; PASSKEY_ENV?: string; PASSKEY_REGISTRATION_ENABLED?: string; PASSKEY_AUTH_ENVIRONMENT?: string; PASSKEY_PREVIEW_ORIGIN?: string; }
 const json=(data:unknown,init:ResponseInit={})=>new Response(JSON.stringify(data),{...init,headers:{"content-type":"application/json; charset=utf-8",...init.headers}});
 const bad=(code:string,message:string,status=400)=>json({error:{code,message}},{status});
@@ -45,8 +45,11 @@ export default { async fetch(request:Request,env:Env):Promise<Response>{
      const data=await readGroupJsonExport(env.DB,groupId);
      if(!data)return json({error:{code:"group_not_found",message:"Group not found"}},{status:404,headers});
      return json(data,{headers:{...headers,"content-disposition":'attachment; filename="mahjong-score.json"'}});
-   }catch{
-     return json({error:{code:"group_export_failed",message:"Group data could not be exported"}},{status:503,headers});
+   }catch(error){
+     const code=error instanceof GroupExportError?error.code:"group_export_failed";
+     // Fixed classification only: never log SQL, exception payloads, or exported records.
+     writeAuditLog({event:"group_export_failure",requestId,method:request.method,path:"/api/groups/:groupId/export",outcome:"failure",reason:code});
+     return json({error:{code,message:"Group data could not be exported"}},{status:503,headers});
    }
  }
  if(request.method==="GET"&&url.pathname==="/api/groups"){const r=await isSystemAdmin(env,authUserId)?await env.DB.prepare("SELECT id,name,created_at AS createdAt,updated_at AS updatedAt,NULL AS role FROM groups ORDER BY created_at,id").all():await env.DB.prepare("SELECT g.id,g.name,g.created_at AS createdAt,g.updated_at AS updatedAt,gm.role FROM groups g JOIN group_memberships gm ON gm.group_id=g.id WHERE gm.user_id=? ORDER BY g.created_at,g.id").bind(authUserId).all();const rules=await env.DB.prepare("SELECT id,starting_points AS startingPoints,return_points AS returnPoints,chip_rate AS chipRate FROM groups").all();const byId=new Map((rules.results as Array<Record<string,unknown>>).map(x=>[String(x.id),x]));return json({groups:(r.results as Array<Record<string,unknown>>).map(g=>({...g,startingPoints:Number(byId.get(String(g.id))?.startingPoints??DEFAULT_MAHJONG_RULES.startingPoints),returnPoints:Number(byId.get(String(g.id))?.returnPoints??DEFAULT_MAHJONG_RULES.returnPoints),chipRate:Number(byId.get(String(g.id))?.chipRate??DEFAULT_MAHJONG_RULES.chipRate)}))});}

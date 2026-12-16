@@ -350,3 +350,11 @@ Phase 2最終smokeはIssue #145で管理する。
 ## #372｜Group JSON export acceptance
 
 合成データでA1: 全3役割・空Group・JSON形式/件数/ID、A2: 3人/4人回し・同点順位/ラス・inactive/historical Player・Sessionルール/チップ/メモ/タグ・active/finalized・複数Group、A3: 匿名/非許可Group拒否・認証列除外・読取前後不変、A4: DB失敗/参照不整合で成功ファイルなし・既存UI/認証維持・二重操作抑止、A5: 通常PR CI lint/test/build/migration guard等。新規実環境試験・本番データ取得・認証再試験は行わない。
+
+## #372 本番ダウンロード不具合の回帰
+
+既存のSQLite互換試験・静的UI検査に加え、通常CIのBuild後、隔離local Workers/D1（独立した合成ID、local persistence、全migration、合成データ・合成署名cookie）と実Chromiumで、全3役割のAPI出力、権限拒否、3/4人、空Group、ファイルの実ダウンロードとAPI保存値一致を確認する。remote/実ユーザー/実資格情報なし。API・DB・参照整合・応答形式・保存失敗は固定診断コードに分離し、実データやSQL例外内容をログへ出さない。本番原因未確定時は再現成功を捏造せず、隔離環境での確認範囲を記録する。既存自動本番配信経路の承認境界問題が解消するまでマージ/配信を禁止する。
+
+### D1 SQL制限の回帰
+
+旧players SQLは6項のUNIONであり、実local D1で `too many terms in compound SELECT` を再現（他10 SQL成功）。単一SELECT＋6 EXISTSに置換し、同一Groupの所属・segment・result・chip・tag・note参照の和集合と順序・明示列を維持する。実D1 batch probeは失敗時に合成データの例外を記録して試験を失敗させ、実APIとChromiumファイル保存もすべて成功必須。6参照元の独立性と他Group除外、DB不変を回帰で確認。本番の同一原因は推定であり本番解消判定は別管理。

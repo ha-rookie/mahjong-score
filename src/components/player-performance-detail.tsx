@@ -125,7 +125,7 @@ function Trend({data}:{data:PlayerPerformanceAnalysis}){
   const x=(i:number)=>12+256*i/points.length;
   return <><svg className="analysis-trend" viewBox="0 0 280 146" role="img" aria-label="期首0からの累積得点推移"><line x1="12" x2="268" y1={y(0)} y2={y(0)} stroke="currentColor" opacity=".3"/>
     {series.map(s=><polyline key={s.label} fill="none" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash} points={[0,...s.values].map((v,i)=>x(i)+","+y(v)).join(" ")}/>)}</svg>
-    <p className="analysis-note">期首0 → {points.at(-1)?.label}　{data.trend.unit==="session"?"Session別":data.trend.unit==="month"?"月別":data.trend.unit==="year"?"年別":"年グループ別"}終点</p>
+    <p className="analysis-note">期首0 → {points.at(-1)?.label} {data.trend.unit==="session"?"Session別":data.trend.unit==="month"?"月別":data.trend.unit==="year"?"年別":"年グループ別"}終点</p>
     <div className="analysis-values">{series.map(s=><div key={s.label}><span>{s.label}</span><strong>{formatScore(s.values.at(-1)??0)}pt</strong></div>)}</div>
     <details><summary>推移の数値一覧</summary><div className="analysis-rows">{points.map((p,i)=><div key={i} className="analysis-stat"><strong>{p.label}{data.trend.unit==="session"?"（"+(i+1)+"）":""}</strong><div>麻雀 {formatScore(p.mahjong)}pt{p.chip!==null?" / チップ "+formatScore(p.chip)+"pt / 最終 "+formatScore(p.final??0)+"pt":""}</div></div>)}</div></details></>;
 }

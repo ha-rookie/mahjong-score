@@ -1,4 +1,4 @@
-import type { AnalysisFormat, AnalysisStats, AnalysisTrendPoint, PlayerPerformanceAnalysis } from "../application/use-cases/read-models";
+import type { AnalysisActivity, AnalysisCountedStats, AnalysisFormat, AnalysisInterval, AnalysisMember, AnalysisStats, AnalysisTrendPoint, ExtendedPlayerAnalysis, PlayerPerformanceAnalysis } from "../application/use-cases/read-models";
 
 export interface AnalysisGame {
   id: string; sessionId: string; date: string; startedAt: string;
@@ -80,21 +80,76 @@ export function calculatePlayerAnalysis(games:readonly AnalysisGame[],sessions:r
     sessions:filter.format==="all"?{count:orderedSessions.length,positiveCount:sessionPositive,averageChip:orderedSessions.length?chipCount/orderedSessions.length:null}:null,
     stages:stages.map(stats),afterLast:stats(afterLast)};
 }
-export async function readPlayerPerformanceAnalysis(db:D1Database,groupId:string,playerId:string,filter:AnalysisFilter):Promise<PlayerPerformanceAnalysis> {
+export async function readPlayerPerformanceAnalysis(db:D1Database,groupId:string,playerId:string,filter:AnalysisFilter,extended=false):Promise<PlayerPerformanceAnalysis> {
   const clauses=["s.group_id=?","s.status='finalized'"],binds: string[]=[groupId];
   if(filter.year){clauses.push("substr(s.session_date,1,4)=?");binds.push(filter.year);}
   if(filter.month){clauses.push("substr(s.session_date,6,2)=?");binds.push(filter.month.padStart(2,"0"));}
   const selected="WITH selected AS (SELECT s.id,s.session_date,s.started_at,s.chip_rate FROM sessions s WHERE "+clauses.join(" AND ")+") ";
-  const gameSql=selected+`SELECT g.id,g.session_id AS sessionId,s.session_date AS date,s.started_at AS startedAt,g.sequence,
+  const gameSql=extended?selected+`SELECT g.id,g.session_id AS sessionId,s.session_date AS date,s.started_at AS startedAt,g.sequence,\n    (SELECT COUNT(*) FROM segment_players sp WHERE sp.segment_id=g.segment_id) AS format,\n    gr.score_point AS points,gr.placement,gr.is_last AS last,\n    (SELECT json_group_array(sp.player_id) FROM segment_players sp WHERE sp.segment_id=g.segment_id) AS segmentJson,\n    (SELECT json_group_array(json_object('id',r.player_id,'name',p.display_name,'points',r.score_point,'placement',r.placement))\n      FROM game_results r JOIN group_players gp ON gp.player_id=r.player_id AND gp.group_id=? JOIN players p ON p.id=r.player_id WHERE r.game_id=g.id) AS memberJson\n    FROM selected s JOIN games g ON g.session_id=s.id JOIN game_results gr ON gr.game_id=g.id\n    WHERE gr.player_id=? ORDER BY s.session_date,s.started_at,s.id,g.sequence,g.id`:selected+`SELECT g.id,g.session_id AS sessionId,s.session_date AS date,s.started_at AS startedAt,g.sequence,
     (SELECT COUNT(*) FROM segment_players sp WHERE sp.segment_id=g.segment_id) AS format,
     gr.score_point AS points,gr.placement,gr.is_last AS last
     FROM selected s JOIN games g ON g.session_id=s.id JOIN game_results gr ON gr.game_id=g.id
     WHERE gr.player_id=? ORDER BY s.session_date,s.started_at,s.id,g.sequence,g.id`;
-  const sessionSql=selected+`SELECT s.id,s.session_date AS date,s.started_at AS startedAt,COALESCE(cr.chip_count,0) AS chip,s.chip_rate AS chipRate
+  const sessionSql=extended?selected+`SELECT s.id,s.session_date AS date,s.started_at AS startedAt,COALESCE(cr.chip_count,0) AS chip,s.chip_rate AS chipRate,\n    EXISTS(SELECT 1 FROM participant_segments ps JOIN segment_players sp ON sp.segment_id=ps.id WHERE ps.session_id=s.id AND sp.player_id=?) AS participated\n    FROM selected s LEFT JOIN chip_results cr ON cr.session_id=s.id AND cr.player_id=? ORDER BY s.session_date,s.started_at,s.id`:selected+`SELECT s.id,s.session_date AS date,s.started_at AS startedAt,COALESCE(cr.chip_count,0) AS chip,s.chip_rate AS chipRate
     FROM selected s LEFT JOIN chip_results cr ON cr.session_id=s.id AND cr.player_id=?
     WHERE EXISTS(SELECT 1 FROM participant_segments ps JOIN segment_players sp ON sp.segment_id=ps.id WHERE ps.session_id=s.id AND sp.player_id=?)
     ORDER BY s.session_date,s.started_at,s.id`;
-  const result=await db.batch([db.prepare(gameSql).bind(...binds,playerId),db.prepare(sessionSql).bind(...binds,playerId,playerId)]);
+  const result=await db.batch([db.prepare(gameSql).bind(...binds,...(extended?[groupId,playerId]:[playerId])),db.prepare(sessionSql).bind(...binds,playerId,playerId)]);
   if(result.length!==2||result.some(r=>!r.success||!Array.isArray(r.results)))throw new Error("analysis_read");
-  return calculatePlayerAnalysis(result[0].results as unknown as AnalysisGame[],result[1].results as unknown as AnalysisSession[],filter);
+  if(!extended)return calculatePlayerAnalysis(result[0].results as unknown as AnalysisGame[],result[1].results as unknown as AnalysisSession[],filter);
+  const games=(result[0].results as unknown as (AnalysisGame & {memberJson:string;segmentJson:string})[]).map(({memberJson,segmentJson,...g})=>({...g,members:JSON.parse(memberJson) as RecordedMember[],segmentIds:JSON.parse(segmentJson) as string[]}));
+  const sessions=result[1].results as unknown as ExtendedSession[];
+  return {...calculatePlayerAnalysis(games,sessions.filter(s=>s.participated===1),filter),extended:calculateExtendedAnalysis(games,sessions,filter,playerId)};
+}
+
+export interface RecordedMember extends AnalysisMember { points: number; placement: number }
+export interface ExtendedGame extends AnalysisGame { members: RecordedMember[]; segmentIds: string[] }
+export interface ExtendedSession extends AnalysisSession { participated: number }
+const counted=(games:readonly AnalysisGame[]):AnalysisCountedStats=>({...stats(games),sessionCount:new Set(games.map(g=>g.sessionId)).size});
+const dayIndex=(date:string)=>Math.floor(Date.parse(date+"T00:00:00Z")/86400000);
+const weekday=(day:number)=>((day+3)%7+7)%7; // Monday = 0
+const monthIndex=(date:string)=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
+const monthLabel=(i:number)=>String(Math.floor(i/12)).padStart(4,"0")+"-"+String(i%12+1).padStart(2,"0");
+function intervals(sessions:readonly AnalysisSession[]):AnalysisInterval {
+  const gaps=sessions.slice(1).map((s,i)=>dayIndex(s.date)-dayIndex(sessions[i].date));
+  return {count:gaps.length,average:gaps.length?gaps.reduce((a,b)=>a+b,0)/gaps.length:null,longest:gaps.length?gaps.reduce((a,b)=>Math.max(a,b),0):null};
+}
+function activity(games:readonly AnalysisGame[],sessions:readonly ExtendedSession[]):AnalysisActivity {
+  const ordered=[...sessions].sort(sessionOrder),participated=ordered.filter(s=>s.participated===1);
+  const from=ordered[0]?.date??null,to=ordered.at(-1)?.date??null;
+  const first=from===null?0:dayIndex(from),last=to===null?0:dayIndex(to);
+  const firstMonth=from===null?0:monthIndex(from),lastMonth=to===null?0:monthIndex(to);
+  const monthCounts=new Map<number,number>(),byWeekday=Array<number>(7).fill(0);
+  for(const s of participated){const month=monthIndex(s.date);monthCounts.set(month,(monthCounts.get(month)??0)+1);byWeekday[weekday(dayIndex(s.date))]++;}
+  const months=from===null?0:lastMonth-firstMonth+1;
+  return {groupCount:ordered.length,participantCount:participated.length,averageGames:participated.length?games.length/participated.length:null,
+    from,to,days:from===null?0:last-first+1,weeks:from===null?0:Math.floor((last+3)/7)-Math.floor((first+3)/7)+1,months,
+    byMonth:Array.from({length:months},(_,i)=>({month:monthLabel(firstMonth+i),count:monthCounts.get(firstMonth+i)??0})),byWeekday,
+    groupIntervals:intervals(ordered),participantIntervals:intervals(participated)};
+}
+export function calculateExtendedAnalysis(games:readonly ExtendedGame[],sessions:readonly ExtendedSession[],filter:AnalysisFilter,playerId:string):ExtendedPlayerAnalysis {
+  const selected=games.filter(g=>filter.format==="all"||String(g.format)===filter.format);
+  const memberMap=new Map<string,AnalysisMember>(),combos=new Map<string,{members:AnalysisMember[];games:ExtendedGame[]}>();
+  let gapSum=0,gapCount=0,missing=0;
+  for(const g of selected){
+    const members=[...g.members].sort((a,b)=>compareText(a.id,b.id)),segmentIds=[...g.segmentIds].sort(compareText);
+    if(members.length!==g.format||segmentIds.length!==g.format||new Set(segmentIds).size!==segmentIds.length||
+      members.some((m,i)=>m.id!==segmentIds[i]||typeof m.name!=="string"||!Number.isFinite(m.points))||!members.some(m=>m.id===playerId&&m.points===g.points&&m.placement===g.placement))
+      throw new Error("analysis_member_integrity");
+    const others=members.filter(m=>m.id!==playerId).map(({id,name})=>({id,name}));
+    for(const m of others)memberMap.set(m.id,m);
+    const key=JSON.stringify(others.map(m=>m.id));const combo=combos.get(key)??{members:others,games:[]};
+    combo.games.push(g);combos.set(key,combo);
+    if(g.placement===2){const tops=members.filter(m=>m.placement===1);if(tops.length===1){gapSum+=tops[0].points-g.points;gapCount++;}else missing++;}
+  }
+  const members=[...memberMap.values()].sort((a,b)=>compareText(a.id,b.id)).map(member=>{
+    const yes:ExtendedGame[]=[],no:ExtendedGame[]=[];
+    for(const g of selected)(g.members.some(m=>m.id===member.id)?yes:no).push(g);
+    return {member,with:counted(yes),without:counted(no)};
+  });
+  const combinations=[...combos.values()].map(c=>({members:c.members,stats:counted(c.games)})).sort((a,b)=>b.stats.count-a.stats.count||compareText(JSON.stringify(a.members.map(m=>m.id)),JSON.stringify(b.members.map(m=>m.id))));
+  return {placements:[1,2,3,4].map(placement=>{const values=selected.filter(g=>g.placement===placement);return {placement,stats:stats(values),positiveCount:values.filter(g=>g.points>0).length};}),
+    secondGap:{count:gapCount,missing,average:gapCount?gapSum/gapCount:null},
+    sessionCount:filter.format==="all"?sessions.filter(s=>s.participated===1).length:new Set(selected.map(g=>g.sessionId)).size,
+    members,combinations,activity:filter.format==="all"?activity(selected,sessions):null};
 }

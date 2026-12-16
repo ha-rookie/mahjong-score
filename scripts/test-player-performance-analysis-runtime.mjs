@@ -98,6 +98,20 @@ try {
   sql.push(row("group_memberships","group_id,user_id,role,created_at,updated_at",["g-browser","u-browser","member",stamp,stamp]));
   for(const id of ["p1","p2","p3","p4"])sql.push(row("group_players","group_id,player_id,active",["g-browser",id,1]));
   sql.push(...browserRows);
+  // Independent Group: nonactive historical member, nonparticipation and zero-month denominator.
+  sql.push(row("groups","id,name,created_at,updated_at",["g-extra","g-extra",stamp,stamp]));
+  for(const id of ["p1","p2","p3","p-old"])sql.push(row("group_players","group_id,player_id,active",["g-extra",id,id==="p-old"?0:1]));
+  for(const [sid,date,ids] of [["s-extra1","2026-01-01",["p1","p2","p-old"]],["s-extra2","2026-03-02",["p2","p3","p-old"]]]){
+    sql.push(row("sessions","id,group_id,session_date,started_at,ended_at,status,note,created_at,updated_at",[sid,"g-extra",date,stamp,stamp,"finalized","synthetic",stamp,stamp]));
+    sql.push(row("participant_segments","id,session_id,sequence",[sid+"-seg",sid,1]));
+    sql.push(row("games","id,session_id,segment_id,sequence,played_at,version",[sid+"-game",sid,sid+"-seg",1,stamp,2]));
+    const scores=[10,0,-10];ids.forEach((id,i)=>{
+      sql.push(row("segment_players","segment_id,player_id,seat_order",[sid+"-seg",id,i]));
+      sql.push(row("game_results","game_id,player_id,rank,score_point,placement,is_last",[sid+"-game",id,i+1,scores[i],i+1,Number(i===2)]));
+    });
+  }
+  // Mark the stored mixed fixture as a corrected version; no write is performed by analysis.
+  sql.push("UPDATE games SET version=2 WHERE id='s-mix-game2' OR id='browser-s-mix-game2';");
   const fixture=path.join(work,"fixture.sql");
   fs.writeFileSync(fixture,sql.join("\n"));
   run(["d1","execute","DB",...common,"--file",fixture]);
@@ -166,6 +180,14 @@ try {
   assert.equal(p2.secondGap.count,3);assert.equal(p2.secondGap.average,35/3);
   const ext4=(await api("g-local","u-member","p1","?format=4&extended=1")).body.analysis.extended;
   assert.equal(ext4.activity,null);assert.equal(ext4.sessionCount,2);
+  const extraBefore=await exportStable("g-extra","u-system");
+  const extra=(await api("g-extra","u-system","p1","?extended=1")).body.analysis.extended;
+  assert.equal(extra.activity.groupCount,2);assert.equal(extra.activity.participantCount,1);
+  assert.deepEqual(extra.activity.byMonth.map(m=>m.count),[1,0,0]);
+  assert.ok(extra.members.some(m=>m.member.id==="p-old"&&m.member.name==="合成p-old"));
+  const noParticipation=(await api("g-extra","u-system","p1","?extended=1&year=2026&month=3")).body.analysis;
+  assert.equal(noParticipation.overall.count,0);assert.equal(noParticipation.extended.activity.groupCount,1);assert.equal(noParticipation.extended.activity.participantCount,0);
+  assert.deepEqual(await exportStable("g-extra","u-system"),extraBefore);
   console.log("ANALYSIS-EXTENDED-API PASS: legacy equality, roles, rank, member, activity and format");
   console.log("ANALYSIS-RUNTIME-API PASS: real D1 3 roles, mixed, active excluded, tied last, group and parameter boundaries");
   for(const [key,n] of [["5y",3120],["10y",6240]]){
@@ -225,7 +247,7 @@ try {
   await page("Network.enable");
   const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-browser"),url:origin+"/",httpOnly:true});
   assert.equal(cookie.success,true);
-  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if(window.__analysisDelay&&url.includes("format=3")){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
+  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.__compareDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if((window.__analysisDelay&&url.includes("format=3"))||(window.__compareDelay&&url.includes("/players/p2/"))){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
   await page("Page.navigate",{url:origin+"/"});
   // Select and click within the same JS task to avoid a DOM replacement between CDP calls.
@@ -280,6 +302,15 @@ try {
   await selectCompare("p3");await wait(()=>has("比較を読み込めませんでした。"),"compare failure");
   await click("比較を再読み込み");await wait(()=>has("100半荘換算pt"),"compare retry");
   assert.ok(await evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')"));
+  await evaluate("window.__compareDelay=true");
+  const raceBefore=await evaluate("window.__analysisCalls.length");
+  await selectCompare("p2");
+  await wait(()=>evaluate("window.__analysisCalls.length>"+raceBefore),"comparison delayed");
+  await selectCompare("p3");
+  await wait(()=>evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')"),"comparison latest");
+  await sleep(1500);
+  assert.ok(await evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')&&!document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p2')"));
+  await evaluate("window.__compareDelay=false");
   await selectCompare("");
   await click("3人");await wait(()=>has("活動頻度は全体形式のみ"),"activity format hidden");
   await click("全体");await wait(()=>has("Group開催数"),"all format restored");
@@ -317,6 +348,14 @@ try {
   assert.ok(await evaluate("document.querySelector('.session-performance-analysis').textContent.includes('合成p4')"));
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 320px overflow");
   assert.deepEqual(await exportStable("g-browser","u-browser"),browserBefore);
+  // Active Group review must not show the new history-only section. Never finalize.
+  const activeCookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-member"),url:origin+"/",httpOnly:true});
+  assert.equal(activeCookie.success,true);
+  await page("Page.navigate",{url:origin+"/"});
+  await click("Session終了へ進む");
+  await wait(()=>evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.trim()==='終了を確定')"),"active review");
+  assert.equal(await evaluate("Boolean(document.querySelector('.session-performance-analysis'))"),false);
+  assert.deepEqual(await exportStable(),before);
   console.log("ANALYSIS-EXTENDED-BROWSER PASS: rank, members, activity, compare, Session chart and read-only");
   console.log("ANALYSIS-RUNTIME-BROWSER PASS: real Chromium lazy panels, filters, empty, retry, stale response, 320/420px");
 } catch(error) {

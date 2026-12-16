@@ -111,3 +111,35 @@ export interface PlayerPerformanceDetailAggregate {
   readonly lastPlaceCount: number;
   readonly sessionFirstPlaceCount: number;
 }
+
+export type AnalysisFormat = "all" | "3" | "4";
+export interface AnalysisStats {
+  count: number;
+  points: number;
+  average: number | null;
+  averagePlacement: number | null;
+  topCount: number;
+  lastCount: number;
+}
+export interface AnalysisTrendPoint {
+  label: string;
+  mahjong: number;
+  chip: number | null;
+  final: number | null;
+}
+export interface PlayerPerformanceAnalysis {
+  format: AnalysisFormat;
+  overall: AnalysisStats;
+  formats: { three: AnalysisStats; four: AnalysisStats };
+  recent: { limit: number; stats: AnalysisStats }[];
+  trend: { unit: "session" | "month" | "year" | "years"; points: AnalysisTrendPoint[] };
+  stability: {
+    positiveCount: number; negativeCount: number;
+    averagePositive: number | null; averageNegative: number | null;
+    highest: number | null; lowest: number | null; deviation: number | null;
+    longestTop: number; longestLast: number; drawdown: number | null;
+  };
+  sessions: { count: number; positiveCount: number; averageChip: number | null } | null;
+  stages: AnalysisStats[];
+  afterLast: AnalysisStats;
+}

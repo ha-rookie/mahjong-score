@@ -263,3 +263,6 @@ Semantics:
 ## FILE-002｜Group JSON export v1（#372）
 
 GET `/api/groups/:groupId/export`。既存認証・canUseGroup、全閲覧可能Member、401/403/404/失敗503、UTF-8 application/json、Cache-Control: no-store、attachment filename=mahjong-score.json。既存Group単位、全期間、保存済みactive/finalized。`schemaVersion: 1`, `exportedAt` (ISO-8601), `counts`（各データ配列件数、groupは1）, `group`, `players`, `groupPlayers`, `sessions`, `participantSegments`, `segmentPlayers`, `games`, `gameResults`, `chipResults`, `gameTags`, `sessionParticipantNotes`。行のキーは保存列名（snake_case）、明示列のみ。Group/Sessionルール、ID・FK・日時・version、seat_order/sequence、rank/placement/is_last/score_point、chip_count、note/tag_order/typeを保存値のまま保持。playersは所属（inactive含む）と履歴参照先の和集合、id/display_name/created_at/updated_atのみ。単一read-only D1 batch、固定クエリ数・安定順、参照不整合や取得失敗は503で部分出力なし。参加者構成から3/4人回しを区別し、局ローテーション等未記録値は生成しない。認証用user_id等、認証テーブルなし。旧FILE-001と互換の復元形式ではない。
+
+## IF｜Player performance-analysis (#375)
+GET /api/groups/:groupId/players/:playerId/performance-analysis?year=YYYY&month=MM&format=all|3|4。既存期間検証、format省略all、不正400。既存認証/Group access、非所属403、Group内未知Player404、匿名401。JSON {analysis: PlayerPerformanceAnalysis}（src/application/use-cases/read-models.tsを型正本とする）。本人の集計DTOのみ、明細/他者情報なし。2 data SELECT以下（認可別）、明示列とbind、Group/finalized/期間/Player条件、read-only、N+1なし。DB失敗503、no-store、既存API不変。期首0は描画上の原点、累積DTOは終点のみ。

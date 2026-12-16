@@ -210,3 +210,6 @@ Event -> UI validation -> Use Case -> Domain -> Repository -> Persistence -> Res
 ## FUNC-012｜Group JSON export
 
 REQ-015。Homeの既存データ保全欄から、閲覧可能な選択Groupの全期間の保存済みデータを取得する。active/finalized双方、未保存入力は対象外。既存の成績・順位・ラス・チップ・ルールを再計算せずFILE-002に格納する。出力失敗は明示し、部分ファイルを成功扱いしない。DB変更・外部連携・リストアなし。
+
+## FUNC-011 追加分析（#375）
+#310初版の対象外を今回契約の範囲で拡張。既存サマリー・順位分布・一覧は変更しない。Group/Player/finalized/session_date期間、形式は保存済segment人数。保存placement/is_lastを使用。順序 session_date, started_at, session.id, sequence, game.id。直近10/30/50は選択母集団の末尾min(N,件数)、母数明示。累積麻雀ptは期首0、全体のみSession単位chip_count×chip_rateの累積と最終pt。通算/年間月別、月間Session別、通算120月超は年別、120年超は等幅連続年グループ終点（期首0を別に扱う）。3/4形式別は半荘数・麻雀pt・平均pt/順位・トップ/ラス率。形式別Chip/Session収支配賦なし。全体のみプラスSession率(最終pt>0/参加Session数)、平均チップ枚数。プラス半荘率・条件付き平均正負pt・最高最低・母標準偏差・最大連続トップ/ラス（開催日跨ぎ、形式除外を飛ばす）・期首0から全半荘累積の最大下落。0ptは正負平均の対象外。Session内は本人全半荘を先に min(2,floor(3*i/n)) で3区分、その後形式絞込。ラス直後は同Session内の本人の次半荘、前後とも対象形式（除外を飛ばさない）。件数・平均・トップ/ラス率。母数0はnull/—、0値と区別。#375契約A〜Eを指標正本とする。疲労/実開始の断定なし。

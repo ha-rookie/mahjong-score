@@ -189,3 +189,19 @@
     width: 148px;
   }
 }
+
+.player-analysis { margin-top:24px; min-width:0; border-top:1px solid var(--line); padding-top:16px; }
+.analysis-note { color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
+.analysis-formats { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.analysis-panel { border:1px solid var(--line); border-radius:10px; margin:8px 0; min-width:0; }
+.analysis-toggle { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px; background:transparent; border:0; color:inherit; text-align:left; font:inherit; font-weight:700; cursor:pointer; }
+.analysis-content { padding:0 10px 12px; min-width:0; overflow-wrap:anywhere; }
+.analysis-rows { display:grid; gap:8px; }
+.analysis-stat { padding:8px; border:1px solid var(--line); border-radius:8px; min-width:0; font-size:.82rem; }
+.analysis-stat dl,.analysis-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0; }
+.analysis-stat dl div,.analysis-values div { min-width:0; }
+.analysis-stat dt,.analysis-values span { display:block; color:var(--muted); font-size:.72rem; }
+.analysis-stat dd { margin:2px 0 0; font-variant-numeric:tabular-nums; }
+.analysis-values strong { display:block; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.analysis-trend { width:100%; height:auto; display:block; }
+.analysis-content summary { cursor:pointer; }

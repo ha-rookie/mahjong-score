@@ -87,6 +87,17 @@ try {
       }
     }
   }
+  // Browser user has a separate finalized-only Group: the real Home is intentionally
+  // replaced by the active score sheet whenever an active Session exists.
+  // Keep g-local active exclusion coverage intact; clone only synthetic finalized rows.
+  const browserRows=sql.filter(line=>/'(?:s3|s4|s-mix)(?:'|-)|'(?:seg|game)-(?:s3|s4)'/.test(line))
+    .map(line=>line.replaceAll("'g-local'","'g-browser'").replace(/s-mix|s3|s4/g,id=>"browser-"+id));
+  assert.equal(browserRows.filter(line=>line.startsWith("INSERT INTO sessions(")).length,3);
+  sql.push(row("users","id,display_name,system_role,created_at,updated_at",["u-browser","u-browser","user",stamp,stamp]));
+  sql.push(row("groups","id,name,created_at,updated_at",["g-browser","g-browser",stamp,stamp]));
+  sql.push(row("group_memberships","group_id,user_id,role,created_at,updated_at",["g-browser","u-browser","member",stamp,stamp]));
+  for(const id of ["p1","p2","p3","p4"])sql.push(row("group_players","group_id,player_id,active",["g-browser",id,1]));
+  sql.push(...browserRows);
   const fixture=path.join(work,"fixture.sql");
   fs.writeFileSync(fixture,sql.join("\n"));
   run(["d1","execute","DB",...common,"--file",fixture]);
@@ -103,11 +114,13 @@ try {
     const r=await fetch(origin+"/api/groups/"+group+"/players/"+player+"/performance-analysis"+params,{headers:user?{cookie:"mahjong_session="+token(user)}:{},signal:AbortSignal.timeout(10000)});
     return {status:r.status,body:await r.json(),ms:performance.now()-start};
   };
-  const exportStable=async()=>{
-    const r=await fetch(origin+"/api/groups/g-local/export",{headers:{cookie:"mahjong_session="+token("u-member")}});
+  const exportStable=async(group="g-local",user="u-member")=>{
+    const r=await fetch(origin+"/api/groups/"+group+"/export",{headers:{cookie:"mahjong_session="+token(user)}});
     assert.equal(r.status,200);const body=await r.json();delete body.exportedAt;return body;
   };
   const before=await exportStable();
+  const browserBefore=await exportStable("g-browser","u-browser");
+  assert.deepEqual((await api("g-browser","u-browser")).body.analysis,(await api("g-local","u-member")).body.analysis);
   let reference;
   for(const user of ["u-member","u-manager","u-system"]){
     const {status,body}=await api("g-local",user);
@@ -169,7 +182,7 @@ try {
   };
 
   await page("Network.enable");
-  const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-member"),url:origin+"/",httpOnly:true});
+  const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-browser"),url:origin+"/",httpOnly:true});
   assert.equal(cookie.success,true);
   await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if(window.__analysisDelay&&url.includes("format=3")){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
@@ -214,6 +227,7 @@ try {
   await evaluate("(()=>{const el=document.querySelector('select[aria-label=\"個人成績の月\"]');el.value='1';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await wait(()=>evaluate("window.__analysisCalls.some(u=>u.includes('year=2025')&&u.includes('month=1'))"),"month request");
   assert.deepEqual(await exportStable(),before);
+  assert.deepEqual(await exportStable("g-browser","u-browser"),browserBefore);
   console.log("ANALYSIS-RUNTIME-BROWSER PASS: real Chromium lazy panels, filters, empty, retry, stale response, 320/420px");
 } catch(error) {
   console.error("ANALYSIS-RUNTIME FAIL:",error.message);

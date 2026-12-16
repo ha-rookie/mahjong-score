@@ -203,3 +203,25 @@ test("A4: existing Home D1 download uses busy guard and no admin-only condition"
   assert.match(source,/EXPORT-SAVE/);
   assert.match(source,/バックアップ復元/);
 });
+
+test("D1 compound SELECT regression: each of six reference sources contributes only its own Group players",async()=>{
+  const db=fixture();
+  try{
+    for(const id of ["only-member","only-segment","only-result","only-chip","only-tag","only-note"]){
+      db.run("INSERT INTO players(id,display_name,created_at,updated_at) VALUES(?,?,?,?)",id,id,stamp,stamp);
+    }
+    db.run("INSERT INTO group_players(group_id,player_id,active) VALUES('g1','only-member',0)");
+    db.run("INSERT INTO segment_players(segment_id,player_id,seat_order) VALUES('seg-s3','only-segment',4)");
+    db.run("INSERT INTO game_results(game_id,player_id,rank,score_point,placement,is_last) VALUES('game-s3','only-result',4,0,NULL,0)");
+    db.run("INSERT INTO chip_results(session_id,player_id,chip_count) VALUES('s3','only-chip',0)");
+    db.run("INSERT INTO game_tags(game_id,tag_order,type,player_id) VALUES('game-s3',2,'yakuman','only-tag')");
+    db.run("INSERT INTO session_participant_notes(session_id,player_id,note) VALUES('s3','only-note','historical')");
+    const before=db.snapshot();
+    const response=await get(db,"g1","member");
+    assert.equal(response.status,200);
+    const data=await response.json() as {players:{id:string}[]};
+    assert.deepEqual(data.players.map(p=>p.id),["inactive","only-chip","only-member","only-note","only-result","only-segment","only-tag","p1","p2","p3","p4"]);
+    assert.equal(db.snapshot(),before);
+    assert.equal(db.batches,1);
+  }finally{db.sqlite.close();}
+});

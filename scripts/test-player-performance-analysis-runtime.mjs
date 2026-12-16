@@ -259,6 +259,10 @@ try {
   const click=label=>clickMatch("button",label);
   const toggle=label=>clickMatch(".analysis-toggle",label,true);
   const has=t=>evaluate("document.querySelector('.player-analysis')?.textContent.includes("+JSON.stringify(t)+")");
+  const verifyChart=async(selector,count)=>{
+    const result=await evaluate("(()=>{const c=document.querySelector("+JSON.stringify(selector)+");if(!c)return null;const groups=[...c.querySelectorAll('.analysis-chart-series')],legend=[...c.querySelectorAll('.analysis-legend-item')];return {count:groups.length,legend:legend.length,zero:!!c.querySelector('.analysis-zero-line'),axis:c.querySelector('.analysis-trend').textContent.includes('累積pt'),matches:groups.every(g=>{const l=legend.find(v=>v.dataset.series===g.dataset.series),p=g.querySelector('polyline'),k=l?.querySelector('line');return !!p&&!!k&&p.getAttribute('stroke')===k.getAttribute('stroke')&&p.getAttribute('stroke-dasharray')===k.getAttribute('stroke-dasharray')&&g.dataset.marker===l.dataset.marker;}),unique:new Set(groups.map(g=>g.querySelector('polyline')?.getAttribute('stroke'))).size,finite:!c.querySelector('.analysis-trend').outerHTML.includes('NaN')};})()");
+    assert.deepEqual(result,{count,legend:count,zero:true,axis:true,matches:true,unique:count,finite:true});
+  };
   await click("通算成績を見る");
   await click("合成p1");
   await wait(()=>evaluate("Boolean(document.querySelector('.player-analysis')&&document.querySelector('.player-performance-detail__summary'))"),"player detail");
@@ -267,11 +271,16 @@ try {
   await toggle("成績推移");
   await wait(()=>evaluate("Boolean(document.querySelector('.analysis-trend'))"),"real analysis SVG");
   assert.equal(await evaluate("window.__analysisCalls.length"),1);
+  await verifyChart(".player-analysis .analysis-chart",3);
+  assert.ok(await evaluate("Number(document.querySelector('[data-series=final] polyline').getAttribute('stroke-width'))>Number(document.querySelector('[data-series=mahjong] polyline').getAttribute('stroke-width'))"));
+  assert.ok(await evaluate("document.querySelector('.analysis-legend-item[data-series=mahjong]').textContent.includes('+24pt')"));
   await toggle("成績推移");await toggle("成績推移");
   assert.equal(await evaluate("window.__analysisCalls.length"),1);
   await toggle("直近成績");await wait(()=>has("母数不足"),"recent stats");
   await toggle("参加形式別成績");await toggle("安定性・最高最低記録");await toggle("Session内傾向");
   await wait(()=>has("ラス直後"),"all sections");
+  assert.ok(await evaluate("(()=>{const p=document.querySelectorAll('.player-analysis .analysis-panel')[1];const big=p.querySelector('.analysis-primary dd'),small=p.querySelector('dl div:not(.analysis-primary) dd');return parseFloat(getComputedStyle(big).fontSize)>=1.3*parseFloat(getComputedStyle(small).fontSize)&&Number(getComputedStyle(big).fontWeight)>=700;})()"));
+  assert.ok(await evaluate("Boolean(document.querySelector('.analysis-diverging')&&document.querySelector('.analysis-after-last .analysis-primary'))"));
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"320px overflow");
   await page("Emulation.setDeviceMetricsOverride",{width:420,height:900,deviceScaleFactor:1,mobile:true});
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"420px overflow");
@@ -283,6 +292,7 @@ try {
   await sleep(1600);
   assert.ok(await evaluate("document.querySelector('.analysis-formats button[aria-pressed=true]')?.textContent==='4人回し'"));
   assert.ok(await has("選択期間全体 · 2半荘"));
+  await verifyChart(".player-analysis .analysis-chart",1);
   assert.ok(await evaluate("document.querySelectorAll(\".analysis-panel\")[1]?.querySelector(\".analysis-stat\")?.textContent.includes(\"+20\")"),"late 3-person result must not overwrite 4-person points");
   await evaluate("window.__analysisFail=true;window.__analysisDelay=false");
   await click("全体");
@@ -298,6 +308,9 @@ try {
   assert.equal(await selectCompare("p2"),true);
   await wait(()=>has("100半荘換算pt"),"compare");
   assert.equal(await evaluate("window.__analysisCalls.length"),callsBefore+1);
+  await evaluate("document.querySelectorAll('.player-analysis .analysis-panel')[6].querySelectorAll('details').forEach(d=>d.open=true)");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.player-analysis .analysis-panel')).every(p=>Array.from(p.querySelectorAll('.analysis-primary')).some(e=>e.getBoundingClientRect().height>0))"),"all 9 sections contain visible primary metrics");
+  assert.ok(await evaluate("document.querySelectorAll('.analysis-compare-row.analysis-primary').length===3"));
   await evaluate("window.__analysisFail=true");
   await selectCompare("p3");await wait(()=>has("比較を読み込めませんでした。"),"compare failure");
   await click("比較を再読み込み");await wait(()=>has("100半荘換算pt"),"compare retry");
@@ -341,11 +354,21 @@ try {
   await wait(()=>evaluate("document.querySelector('.history-month-title')?.textContent.includes('2026年2月')"),"fixture month");
   await wait(()=>evaluate("(()=>{const b=document.querySelector('.history-session-open');if(!b||b.disabled)return false;b.click();return true;})()"),"open mixed history Session");
   await wait(()=>evaluate("Boolean(document.querySelector('.session-performance-analysis'))"),"Session analysis");
-  assert.equal(await evaluate("document.querySelector('.session-performance-analysis').open"),false);
-  await evaluate("document.querySelector('.session-performance-analysis summary').click()");
+  assert.equal(await evaluate("document.querySelector('.session-performance-analysis').tagName"),"SECTION");
+  assert.ok(await evaluate("document.querySelector('.session-performance-analysis .analysis-trend').getBoundingClientRect().height>0"));
+  assert.equal(await evaluate("document.querySelector('.session-performance-analysis details').open"),false);
   await wait(()=>evaluate("Boolean(document.querySelector('.session-performance-analysis svg'))"),"Session chart");
-  assert.equal(await evaluate("document.querySelectorAll('.session-performance-analysis polyline').length"),4);
+  assert.equal(await evaluate("document.querySelectorAll('.session-performance-analysis .analysis-chart-series polyline').length"),4);
   assert.ok(await evaluate("document.querySelector('.session-performance-analysis').textContent.includes('合成p4')"));
+  await verifyChart(".session-performance-analysis .analysis-chart",4);
+  await evaluate("document.querySelector('.session-performance-analysis details summary').click()");
+  assert.equal(await evaluate("document.querySelector('.session-performance-analysis details').open"),true);
+  await evaluate("document.querySelector('.session-performance-analysis details summary').click()");
+  assert.equal(await evaluate("document.querySelector('.session-performance-analysis details').open"),false);
+  await page("Emulation.setDeviceMetricsOverride",{width:420,height:900,deviceScaleFactor:1,mobile:true});
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 420px overflow");
+  await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
+  console.log("ANALYSIS-UI-379 PASS: axes, exact legend styles, primary hierarchy, always visible Session and numeric details");
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 320px overflow");
   assert.deepEqual(await exportStable("g-browser","u-browser"),browserBefore);
   // Active Group review must not show the new history-only section. Never finalize.

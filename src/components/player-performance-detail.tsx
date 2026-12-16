@@ -115,6 +115,7 @@ const analysisNames=["成績推移","直近成績","参加形式別成績","安�
 const decimal=(n:number|null)=>n===null?"—":formatDecimal(n);
 const pointTone=(n:number|null)=>n===null||n===0?"":n>0?"analysis-positive":"analysis-negative";
 const pointDecimal=(n:number|null)=>n===null?"—":formatDecimal(n)+"pt";
+const neutralDecimal=(n:number|null)=>n===null?"—":n.toFixed(1);
 const rate=(n:number,d:number)=>d?formatPercent(n/d*100):"—";
 const ratio=(n:number,d:number)=>d?rate(n,d)+" ("+n+"/"+d+")":"—";
 function AnalysisTable({rows,mode="recent"}:{rows:{label:string;stats:AnalysisStats}[];mode?:"recent"|"format"|"stage"}){
@@ -190,7 +191,7 @@ function PlayerAnalysis({players,playerName,groupId,playerId,period,year,month}:
           i===3?<><div className="analysis-values">{[
             ["プラス半荘率",ratio(data.stability.positiveCount,data.overall.count)],["平均プラスpt",decimal(data.stability.averagePositive)],["平均マイナスpt",decimal(data.stability.averageNegative)],
             ["最高pt",data.stability.highest===null?"—":formatScore(data.stability.highest)],["最低pt",data.stability.lowest===null?"—":formatScore(data.stability.lowest)],
-            ["得点標準偏差",decimal(data.stability.deviation)],["最大連続トップ",data.overall.count?data.stability.longestTop+"回":"—"],["最大連続ラス",data.overall.count?data.stability.longestLast+"回":"—"],
+            ["得点標準偏差",neutralDecimal(data.stability.deviation)],["最大連続トップ",data.overall.count?data.stability.longestTop+"回":"—"],["最大連続ラス",data.overall.count?data.stability.longestLast+"回":"—"],
             ["最大ドローダウン",data.stability.drawdown===null?"—":data.stability.drawdown+"pt"]].map(([label,value])=><div key={label} className={label==="プラス半荘率"||label==="最大ドローダウン"?"analysis-primary":""}><span>{label}{label==="最大ドローダウン"?"（損失幅）":""}</span><strong className={["平均プラスpt","平均マイナスpt","最高pt","最低pt"].includes(label)?pointTone(value==="—"?null:Number(value)):""}>{value}</strong></div>)}</div><p className="analysis-note">連続記録は開催日をまたぎ、対象外形式を除いた本人の半荘順です。</p></>:
           i===4?<><AnalysisTable mode="stage" rows={[...data.stages.map((s,j)=>({label:["序盤","中盤","終盤"][j],stats:s})),{label:"ラス直後",stats:data.afterLast}]}/><p className="analysis-note">本人のSession内半荘順で3分割。疲労や実開始時刻を示すものではありません。</p></>:
           !data.extended?<p>追加分析を取得できませんでした。</p>:
@@ -206,7 +207,7 @@ function PlayerAnalysis({players,playerName,groupId,playerId,period,year,month}:
 
 function PlacementAnalysis({data,count}:{data:ExtendedPlayerAnalysis;count:number}){
   const connected=data.placements.filter(p=>p.placement<=2).reduce((sum,p)=>sum+p.stats.count,0);
-  return <><div className="analysis-values"><div className="analysis-primary"><span>連対率</span><strong>{ratio(connected,count)}</strong></div><div><span>2位時のトップとの差（平均精算pt）</span><strong>{decimal(data.secondGap.average)}</strong><small>対象 {data.secondGap.count} / 欠測 {data.secondGap.missing}</small></div></div><div className="analysis-rows">{data.placements.map(p=><div key={p.placement} className="analysis-stat"><strong>{p.placement}位 · {p.stats.count}半荘</strong><dl><div><dt>構成比</dt><dd>{ratio(p.stats.count,count)}</dd></div><div className="analysis-primary"><dt>平均麻雀pt</dt><dd className={pointTone(p.stats.average)}>{pointDecimal(p.stats.average)}</dd></div><div><dt>累積麻雀pt</dt><dd className={pointTone(p.stats.count?p.stats.points:null)}>{p.stats.count?formatScore(p.stats.points)+"pt":"—"}</dd></div><div><dt>プラス率</dt><dd>{ratio(p.positiveCount,p.stats.count)}</dd></div></dl></div>)}</div><p className="analysis-note">差は麻雀精算ptであり、素点差・チップではありません。</p></>;
+  return <><div className="analysis-values"><div className="analysis-primary"><span>連対率</span><strong>{ratio(connected,count)}</strong></div><div><span>2位時のトップとの差（平均精算pt）</span><strong>{neutralDecimal(data.secondGap.average)}</strong><small>対象 {data.secondGap.count} / 欠測 {data.secondGap.missing}</small></div></div><div className="analysis-rows">{data.placements.map(p=><div key={p.placement} className="analysis-stat"><strong>{p.placement}位 · {p.stats.count}半荘</strong><dl><div><dt>構成比</dt><dd>{ratio(p.stats.count,count)}</dd></div><div className="analysis-primary"><dt>平均麻雀pt</dt><dd className={pointTone(p.stats.average)}>{pointDecimal(p.stats.average)}</dd></div><div><dt>累積麻雀pt</dt><dd className={pointTone(p.stats.count?p.stats.points:null)}>{p.stats.count?formatScore(p.stats.points)+"pt":"—"}</dd></div><div><dt>プラス率</dt><dd>{ratio(p.positiveCount,p.stats.count)}</dd></div></dl></div>)}</div><p className="analysis-note">差は麻雀精算ptであり、素点差・チップではありません。</p></>;
 }
 function MemberStats({label,stats:s}:{label:string;stats:AnalysisCountedStats}){
   return <div className="analysis-stat"><strong>{label} · <span className="analysis-count-emphasis">{s.count}半荘</span> / {s.sessionCount} Session</strong>{s.count<10?<small className="analysis-note">少数母数・参考</small>:null}<dl><div className="analysis-primary"><dt>平均麻雀pt</dt><dd className={pointTone(s.average)}>{pointDecimal(s.average)}</dd></div><div><dt>累積麻雀pt</dt><dd className={pointTone(s.count?s.points:null)}>{s.count?formatScore(s.points)+"pt":"—"}</dd></div><div><dt>トップ率</dt><dd>{ratio(s.topCount,s.count)}</dd></div><div><dt>ラス率</dt><dd>{ratio(s.lastCount,s.count)}</dd></div></dl></div>;
@@ -217,8 +218,8 @@ function MemberAnalysis({data}:{data:ExtendedPlayerAnalysis}){
 }
 function ActivityAnalysis({activity:a}:{activity:AnalysisActivity|null}){
   if(!a)return <p>活動頻度は全体形式のみ表示します。</p>;
-  const average=(n:number,d:number)=>d?decimal(n/d):"—";
-  const rows=[["Group開催数",a.groupCount],["参加数",a.participantCount],["参加率",ratio(a.participantCount,a.groupCount)],["平均半荘 / 参加Session",decimal(a.averageGames)],["週平均参加数",average(a.participantCount,a.weeks)],["月平均参加数",average(a.participantCount,a.months)],["平均開催間隔（日）",decimal(a.groupIntervals.average)],["最長開催間隔（日）",a.groupIntervals.longest??"—"],["平均参加間隔（日）",decimal(a.participantIntervals.average)],["最長参加間隔（日）",a.participantIntervals.longest??"—"]];
+  const average=(n:number,d:number)=>d?neutralDecimal(n/d):"—";
+  const rows=[["Group開催数",a.groupCount],["参加数",a.participantCount],["参加率",ratio(a.participantCount,a.groupCount)],["平均半荘 / 参加Session",neutralDecimal(a.averageGames)],["週平均参加数",average(a.participantCount,a.weeks)],["月平均参加数",average(a.participantCount,a.months)],["平均開催間隔（日）",neutralDecimal(a.groupIntervals.average)],["最長開催間隔（日）",a.groupIntervals.longest??"—"],["平均参加間隔（日）",neutralDecimal(a.participantIntervals.average)],["最長参加間隔（日）",a.participantIntervals.longest??"—"]];
   return <><p className="analysis-note">{a.from? a.from+"〜"+a.to+" / "+a.days+"日・"+a.weeks+"暦週・"+a.months+"暦月":"観測期間なし"}</p><div className="analysis-values">{rows.map(([label,value])=><div key={label} className={label==="参加率"||label==="参加数"?"analysis-primary":""}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="analysis-note">週は月曜開始、部分週/月を含む。開催間隔 {a.groupIntervals.count}件、参加間隔 {a.participantIntervals.count}件。同日の別Sessionも数えます。</p><div className="analysis-weekdays">{a.byWeekday.map((n,i)=><div key={i}><span>{["月","火","水","木","金","土","日"][i]}</span><strong>{n}</strong></div>)}</div><details><summary>月別参加回数</summary>{a.byMonth.map(m=><div className="analysis-line" key={m.month}><span>{m.month}</span><strong>{m.count}回</strong></div>)}</details></>;
 }
 function Comparison({left,right,leftName,rightName}:{left:PlayerPerformanceAnalysis;right:PlayerPerformanceAnalysis;leftName:string;rightName:string}){

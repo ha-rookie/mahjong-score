@@ -38,7 +38,7 @@ export function AnalysisTrendChart({series,labels,axisLabel,ariaLabel}:{series:r
         {paths(s.values).map((p,i)=><polyline key={i} points={p} fill="none" stroke={s.color} strokeWidth={s.emphasis?3.2:2.2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round"/>)}
         {s.values.map((v,i)=>v===null?null:<Marker key={i} x={x(i+1)} y={y(v)} color={s.color} kind={s.marker}/>)}
       </g>)}
-      {endpoints.length>8?null:endpoints.map((p,i)=>canLabel?<text key={p.id} className="analysis-endpoint" x="270" y={p.position+3} fill={p.color}>{p.index+1} {signed(p.value)}</text>:<g key={p.id}><line x1="265" y1={p.position} x2="273" y2={23+i*128/Math.max(1,endpoints.length-1)} stroke={p.color} opacity=".6"/><text className="analysis-endpoint" x="276" y={26+i*128/Math.max(1,endpoints.length-1)} fill={p.color}>{p.index+1}</text></g>)}
+      {endpoints.length>8?null:endpoints.map((p,i)=>canLabel?<text key={p.id} className="analysis-endpoint" x="270" y={p.position+3} fill={p.color}>{p.label.length<=3&&signed(p.value).length<=7?p.label:String(p.index+1)} {signed(p.value)}</text>:<g key={p.id}><line x1="265" y1={p.position} x2="273" y2={23+i*128/Math.max(1,endpoints.length-1)} stroke={p.color} opacity=".6"/><text className="analysis-endpoint" x="276" y={26+i*128/Math.max(1,endpoints.length-1)} fill={p.color}>{p.index+1}</text></g>)}
       {axisIndices.map(i=><text key={i} className="analysis-axis-label" x={x(i)} y="169" textAnchor={i===0?"start":i===labels.length?"end":"middle"}>{i===0?"開始":labels[i-1]}</text>)}
       <text className="analysis-axis-label" x="158" y="190" textAnchor="middle">{axisLabel}</text>
     </svg>

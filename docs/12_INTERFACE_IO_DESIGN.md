@@ -266,3 +266,6 @@ GET `/api/groups/:groupId/export`。既存認証・canUseGroup、全閲覧可能
 
 ## IF｜Player performance-analysis (#375)
 GET /api/groups/:groupId/players/:playerId/performance-analysis?year=YYYY&month=MM&format=all|3|4。既存期間検証、format省略all、不正400。既存認証/Group access、非所属403、Group内未知Player404、匿名401。JSON {analysis: PlayerPerformanceAnalysis}（src/application/use-cases/read-models.tsを型正本とする）。本人の集計DTOのみ、明細/他者情報なし。2 data SELECT以下（認可別）、明示列とbind、Group/finalized/期間/Player条件、read-only、N+1なし。DB失敗503、no-store、既存API不変。期首0は描画上の原点、累積DTOは終点のみ。
+
+## #376 IF performance-analysis extended=1
+既存GETに明示opt-in extended=1を追加、未指定時従来DTO/SQL/2 data SELECT/ステータスを維持。拡張時も2 SELECT batch: 本人Game projectionに保存参加集合/Group内表示名/保存1位pt、Group期間内確定Sessionに本人参加flag/Chip。既存集計は本人参加分だけに適用。集計DTOのextendedフィールドに順位別・参加集合別・活動・比較母数を返す。Group/Player認可・期間・形式既存どおり、他者明細/認証情報を返さない。Session推移新APIなし。型正本 read-models.ts。

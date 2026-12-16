@@ -98,6 +98,20 @@ try {
   sql.push(row("group_memberships","group_id,user_id,role,created_at,updated_at",["g-browser","u-browser","member",stamp,stamp]));
   for(const id of ["p1","p2","p3","p4"])sql.push(row("group_players","group_id,player_id,active",["g-browser",id,1]));
   sql.push(...browserRows);
+  // Independent Group: nonactive historical member, nonparticipation and zero-month denominator.
+  sql.push(row("groups","id,name,created_at,updated_at",["g-extra","g-extra",stamp,stamp]));
+  for(const id of ["p1","p2","p3","p-old"])sql.push(row("group_players","group_id,player_id,active",["g-extra",id,id==="p-old"?0:1]));
+  for(const [sid,date,ids] of [["s-extra1","2026-01-01",["p1","p2","p-old"]],["s-extra2","2026-03-02",["p2","p3","p-old"]]]){
+    sql.push(row("sessions","id,group_id,session_date,started_at,ended_at,status,note,created_at,updated_at",[sid,"g-extra",date,stamp,stamp,"finalized","synthetic",stamp,stamp]));
+    sql.push(row("participant_segments","id,session_id,sequence",[sid+"-seg",sid,1]));
+    sql.push(row("games","id,session_id,segment_id,sequence,played_at,version",[sid+"-game",sid,sid+"-seg",1,stamp,2]));
+    const scores=[10,0,-10];ids.forEach((id,i)=>{
+      sql.push(row("segment_players","segment_id,player_id,seat_order",[sid+"-seg",id,i]));
+      sql.push(row("game_results","game_id,player_id,rank,score_point,placement,is_last",[sid+"-game",id,i+1,scores[i],i+1,Number(i===2)]));
+    });
+  }
+  // Mark the stored mixed fixture as a corrected version; no write is performed by analysis.
+  sql.push("UPDATE games SET version=2 WHERE id='s-mix-game2' OR id='browser-s-mix-game2';");
   const fixture=path.join(work,"fixture.sql");
   fs.writeFileSync(fixture,sql.join("\n"));
   run(["d1","execute","DB",...common,"--file",fixture]);
@@ -142,6 +156,39 @@ try {
   assert.equal(format.afterLast.count,0);assert.equal(format.trend.unit,"session");
   const lowerTie=(await api("g-local","u-member","p3","?format=4")).body.analysis;
   assert.equal(lowerTie.overall.lastCount,2);assert.equal(lowerTie.overall.averagePlacement,3);
+  // Extended read is opt-in; the legacy payload is exactly preserved.
+  for(const user of ["u-member","u-manager","u-system"]){
+    const result=await api("g-local",user,"p1","?extended=1");
+    assert.equal(result.status,200);
+    const {extended,...legacy}=result.body.analysis;assert.deepEqual(legacy,reference);
+    assert.deepEqual(extended.placements.map(p=>p.stats.count),[3,0,1,0]);
+    assert.deepEqual(extended.secondGap,{count:0,missing:0,average:null});
+    assert.equal(extended.activity.groupCount,3);assert.equal(extended.activity.participantCount,3);
+    assert.equal(extended.activity.weeks,5);assert.equal(extended.activity.months,2);
+    assert.deepEqual(extended.activity.byMonth,[{month:"2026-01",count:2},{month:"2026-02",count:1}]);
+    assert.equal(extended.combinations.reduce((sum,c)=>sum+c.stats.count,0),4);
+    const p4=extended.members.find(m=>m.member.id==="p4");assert.equal(p4.with.count,2);assert.equal(p4.without.count,2);
+    assert.equal(p4.with.points,20);assert.equal(p4.without.points,4);
+    assert.ok(!JSON.stringify(extended).includes("p-other"));assert.ok(!JSON.stringify(extended).includes("game-"));
+  }
+  assert.equal((await api("g-local",null,"p1","?extended=1")).status,401);
+  assert.equal((await api("g-local","u-other","p1","?extended=1")).status,403);
+  assert.equal((await api("g-local","u-system","p-other","?extended=1")).status,404);
+  const extendedEmpty=(await api("g-empty","u-system","p-empty","?extended=1")).body.analysis.extended;
+  assert.equal(extendedEmpty.activity.from,null);assert.equal(extendedEmpty.members.length,0);
+  const p2=(await api("g-local","u-member","p2","?extended=1")).body.analysis.extended;
+  assert.equal(p2.secondGap.count,3);assert.equal(p2.secondGap.average,35/3);
+  const ext4=(await api("g-local","u-member","p1","?format=4&extended=1")).body.analysis.extended;
+  assert.equal(ext4.activity,null);assert.equal(ext4.sessionCount,2);
+  const extraBefore=await exportStable("g-extra","u-system");
+  const extra=(await api("g-extra","u-system","p1","?extended=1")).body.analysis.extended;
+  assert.equal(extra.activity.groupCount,2);assert.equal(extra.activity.participantCount,1);
+  assert.deepEqual(extra.activity.byMonth.map(m=>m.count),[1,0,0]);
+  assert.ok(extra.members.some(m=>m.member.id==="p-old"&&m.member.name==="合成p-old"));
+  const noParticipation=(await api("g-extra","u-system","p1","?extended=1&year=2026&month=3")).body.analysis;
+  assert.equal(noParticipation.overall.count,0);assert.equal(noParticipation.extended.activity.groupCount,1);assert.equal(noParticipation.extended.activity.participantCount,0);
+  assert.deepEqual(await exportStable("g-extra","u-system"),extraBefore);
+  console.log("ANALYSIS-EXTENDED-API PASS: legacy equality, roles, rank, member, activity and format");
   console.log("ANALYSIS-RUNTIME-API PASS: real D1 3 roles, mixed, active excluded, tied last, group and parameter boundaries");
   for(const [key,n] of [["5y",3120],["10y",6240]]){
     const timings=[];
@@ -154,6 +201,20 @@ try {
     }
     console.log("ANALYSIS-PERF "+key+" games="+n+" local API ms="+timings.map(v=>v.toFixed(1)).join(","));
     assert.ok(timings.filter(t=>t>2000).length<2,"Repeated local API latency >2s");
+    const extendedTimes=[],comparisonTimes=[];let bytes=0;
+    for(let k=0;k<3;k++){
+      for(const player of [1,2]){
+        const result=await api("perf-"+key,"u-system","perf-"+key+"-p"+player,"?extended=1");
+        assert.equal(result.status,200);const data=result.body.analysis;
+        assert.equal(data.overall.count,n);assert.equal(data.extended.placements.reduce((sum,p)=>sum+p.stats.count,0),n);
+        assert.equal(data.extended.combinations.reduce((sum,p)=>sum+p.stats.count,0),n);
+        assert.equal(data.extended.activity.participantCount,n/12);
+        bytes=Math.max(bytes,Buffer.byteLength(JSON.stringify(result.body)));
+        (player===1?extendedTimes:comparisonTimes).push(result.ms);
+      }
+    }
+    for(const times of [extendedTimes,comparisonTimes]){assert.ok(times.filter(t=>t>2000).length<2);assert.ok([...times].sort((a,b)=>a-b)[1]<=1000);}
+    console.log("ANALYSIS-EXTENDED-PERF "+key+" bytes="+bytes+" primary="+extendedTimes.map(v=>v.toFixed(1)).join(",")+" compare="+comparisonTimes.map(v=>v.toFixed(1)).join(","));
   }
   assert.deepEqual(await exportStable(),before);
   console.log("ANALYSIS-READONLY PASS: before/after Group data identical");
@@ -186,7 +247,7 @@ try {
   await page("Network.enable");
   const cookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-browser"),url:origin+"/",httpOnly:true});
   assert.equal(cookie.success,true);
-  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if(window.__analysisDelay&&url.includes("format=3")){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
+  await page("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const original=window.fetch.bind(window);window.__analysisCalls=[];window.__analysisFail=false;window.__analysisDelay=false;window.__compareDelay=false;window.fetch=async(...args)=>{const url=String(args[0]);if(!url.includes("/performance-analysis"))return original(...args);window.__analysisCalls.push(url);if(window.__analysisFail){window.__analysisFail=false;return new Response("",{status:503});}if((window.__analysisDelay&&url.includes("format=3"))||(window.__compareDelay&&url.includes("/players/p2/"))){const r=await original(args[0]);await new Promise(resolve=>setTimeout(resolve,1300));return r;}return original(...args);};})();`});
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
   await page("Page.navigate",{url:origin+"/"});
   // Select and click within the same JS task to avoid a DOM replacement between CDP calls.
@@ -228,6 +289,34 @@ try {
   await wait(()=>has("詳細分析を読み込めませんでした。"),"failure state");
   assert.ok(await evaluate("Boolean(document.querySelector('.player-performance-detail__summary'))"));
   await click("詳細分析を再読み込み");await wait(()=>has("選択期間全体 · 4半荘"),"retry");
+  await toggle("順位別収支");await wait(()=>has("連対率"),"rank");
+  await toggle("参加メンバー・組み合わせ");await wait(()=>has("組み合わせ別"),"members");
+  await toggle("活動頻度");await wait(()=>has("Group開催数"),"activity");
+  await toggle("プレイヤー比較");
+  const selectCompare=id=>evaluate("(()=>{const el=document.querySelector('select[aria-label=\\\"比較対象\\\"]');if(!el)return false;el.value="+JSON.stringify(id)+";el.dispatchEvent(new Event('change',{bubbles:true}));return true;})()");
+  const callsBefore=await evaluate("window.__analysisCalls.length");
+  assert.equal(await selectCompare("p2"),true);
+  await wait(()=>has("100半荘換算pt"),"compare");
+  assert.equal(await evaluate("window.__analysisCalls.length"),callsBefore+1);
+  await evaluate("window.__analysisFail=true");
+  await selectCompare("p3");await wait(()=>has("比較を読み込めませんでした。"),"compare failure");
+  await click("比較を再読み込み");await wait(()=>has("100半荘換算pt"),"compare retry");
+  assert.ok(await evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')"));
+  await evaluate("window.__compareDelay=true");
+  const raceBefore=await evaluate("window.__analysisCalls.length");
+  await selectCompare("p2");
+  await wait(()=>evaluate("window.__analysisCalls.length>"+raceBefore),"comparison delayed");
+  await selectCompare("p3");
+  await wait(()=>evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')"),"comparison latest");
+  await sleep(1500);
+  assert.ok(await evaluate("document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p3')&&!document.querySelector('.analysis-compare-grid')?.textContent.includes('合成p2')"));
+  await evaluate("window.__compareDelay=false");
+  await selectCompare("");
+  await click("3人");await wait(()=>has("活動頻度は全体形式のみ"),"activity format hidden");
+  await click("全体");await wait(()=>has("Group開催数"),"all format restored");
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"extended 420px overflow");
+  await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"extended 320px overflow");
   await click("年間");
   await wait(()=>evaluate("Boolean(document.querySelector('select[aria-label=\"個人成績の年\"]'))"),"year selector");
   await evaluate("(()=>{const el=document.querySelector('select[aria-label=\"個人成績の年\"]');el.value='2025';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
@@ -237,7 +326,37 @@ try {
   await evaluate("(()=>{const el=document.querySelector('select[aria-label=\"個人成績の月\"]');el.value='1';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
   await wait(()=>evaluate("window.__analysisCalls.some(u=>u.includes('year=2025')&&u.includes('month=1'))"),"month request");
   assert.deepEqual(await exportStable(),before);
+  // Reopen Home in the finalized-only browser Group, then navigate to February fixture.
+  await page("Page.navigate",{url:origin+"/"});
+  await click("過去の麻雀を見る");
+  await wait(()=>evaluate("Boolean(document.querySelector('.history-month-title'))"),"history");
+  for(let i=0;i<36;i++){
+    const title=await evaluate("document.querySelector('.history-month-title')?.textContent");
+    if(title?.includes("2026年2月"))break;
+    const [year,month]=title.match(/(\d+)年(\d+)月/).slice(1).map(Number);
+    const label=year*12+month>2026*12+2?"前月":"翌月";
+    await wait(()=>evaluate("(()=>{const b=document.querySelector('button[aria-label="+JSON.stringify(label)+"]');if(!b||b.disabled)return false;b.click();return true;})()"),"history month navigation");
+    await wait(()=>evaluate("document.querySelector('.history-month-title')?.textContent!=="+JSON.stringify(title)),"history month changed");
+  }
+  await wait(()=>evaluate("document.querySelector('.history-month-title')?.textContent.includes('2026年2月')"),"fixture month");
+  await wait(()=>evaluate("(()=>{const b=document.querySelector('.history-session-open');if(!b||b.disabled)return false;b.click();return true;})()"),"open mixed history Session");
+  await wait(()=>evaluate("Boolean(document.querySelector('.session-performance-analysis'))"),"Session analysis");
+  assert.equal(await evaluate("document.querySelector('.session-performance-analysis').open"),false);
+  await evaluate("document.querySelector('.session-performance-analysis summary').click()");
+  await wait(()=>evaluate("Boolean(document.querySelector('.session-performance-analysis svg'))"),"Session chart");
+  assert.equal(await evaluate("document.querySelectorAll('.session-performance-analysis polyline').length"),4);
+  assert.ok(await evaluate("document.querySelector('.session-performance-analysis').textContent.includes('合成p4')"));
+  assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 320px overflow");
   assert.deepEqual(await exportStable("g-browser","u-browser"),browserBefore);
+  // Active Group review must not show the new history-only section. Never finalize.
+  const activeCookie=await page("Network.setCookie",{name:"mahjong_session",value:token("u-member"),url:origin+"/",httpOnly:true});
+  assert.equal(activeCookie.success,true);
+  await page("Page.navigate",{url:origin+"/"});
+  await click("Session終了へ進む");
+  await wait(()=>evaluate("Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.trim()==='終了を確定')"),"active review");
+  assert.equal(await evaluate("Boolean(document.querySelector('.session-performance-analysis'))"),false);
+  assert.deepEqual(await exportStable(),before);
+  console.log("ANALYSIS-EXTENDED-BROWSER PASS: rank, members, activity, compare, Session chart and read-only");
   console.log("ANALYSIS-RUNTIME-BROWSER PASS: real Chromium lazy panels, filters, empty, retry, stale response, 320/420px");
 } catch(error) {
   console.error("ANALYSIS-RUNTIME FAIL:",error.message);

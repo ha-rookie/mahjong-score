@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { AnalysisFormat, AnalysisStats, PlayerPerformanceAnalysis, PlayerPerformanceDetailAggregate } from "../application/use-cases";
+import type { AnalysisActivity, AnalysisCountedStats, AnalysisFormat, AnalysisMember, AnalysisStats, ExtendedPlayerAnalysis, PlayerPerformanceAnalysis, PlayerPerformanceDetailAggregate } from "../application/use-cases";
 import { derivePlayerPerformanceDetailMetrics } from "../application/use-cases/player-performance-detail-metrics";
 import { Button } from "./ui";
 import "./player-performance-detail.css";
@@ -7,6 +7,7 @@ import "./player-performance-detail.css";
 type PerformancePeriod="all"|"year"|"month";
 
 interface Props {
+  readonly players:readonly {id:string;displayName:string}[];
   readonly groupId:string;
   readonly playerId:string;
   readonly playerName:string;
@@ -22,7 +23,7 @@ const formatPercent=(value:number)=>`${Number.isInteger(value)?value.toFixed(0):
 const numberClass=(value:number)=>value<0?"number--negative":"";
 const placementColors=["#176b57","#6f9b8d","#c09a61","#a24b42"] as const;
 
-export function PlayerPerformanceDetail({groupId,playerId,playerName,initialPeriod,initialYear,initialMonth,onBack}:Props){
+export function PlayerPerformanceDetail({players,groupId,playerId,playerName,initialPeriod,initialYear,initialMonth,onBack}:Props){
   const [period,setPeriod]=useState<PerformancePeriod>(initialPeriod);
   const [year,setYear]=useState(initialYear);
   const [month,setMonth]=useState(initialMonth);
@@ -105,11 +106,11 @@ export function PlayerPerformanceDetail({groupId,playerId,playerName,initialPeri
         </div>}
       </section>
     </>:null}
-    <PlayerAnalysis groupId={groupId} playerId={playerId} period={period} year={year} month={month}/>
+    <PlayerAnalysis players={players} playerName={playerName} groupId={groupId} playerId={playerId} period={period} year={year} month={month}/>
   </section>;
 }
 
-const analysisNames=["成績推移","直近成績","参加形式別成績","安定性・最高最低記録","Session内傾向"];
+const analysisNames=["成績推移","直近成績","参加形式別成績","安定性・最高最低記録","Session内傾向","順位別収支","参加メンバー・組み合わせ","活動頻度","プレイヤー比較"];
 const decimal=(n:number|null)=>n===null?"—":formatDecimal(n);
 const rate=(n:number,d:number)=>d?formatPercent(n/d*100):"—";
 const ratio=(n:number,d:number)=>d?rate(n,d)+" ("+n+"/"+d+")":"—";
@@ -129,16 +130,34 @@ function Trend({data}:{data:PlayerPerformanceAnalysis}){
     <div className="analysis-values">{series.map(s=><div key={s.label}><span>{s.label}</span><strong>{formatScore(s.values.at(-1)??0)}pt</strong></div>)}</div>
     <details><summary>推移の数値一覧</summary><div className="analysis-rows">{points.map((p,i)=><div key={i} className="analysis-stat"><strong>{p.label}{data.trend.unit==="session"?"（"+(i+1)+"）":""}</strong><div>麻雀 {formatScore(p.mahjong)}pt{p.chip!==null?" / チップ "+formatScore(p.chip)+"pt / 最終 "+formatScore(p.final??0)+"pt":""}</div></div>)}</div></details></>;
 }
-function PlayerAnalysis({groupId,playerId,period,year,month}:{groupId:string;playerId:string;period:PerformancePeriod;year:number;month:number}){
+function PlayerAnalysis({players,playerName,groupId,playerId,period,year,month}:{players:readonly {id:string;displayName:string}[];playerName:string;groupId:string;playerId:string;period:PerformancePeriod;year:number;month:number}){
   const [format,setFormat]=useState<AnalysisFormat>("all");
   const [open,setOpen]=useState<number[]>([]);
   const [activated,setActivated]=useState(false);
   const [retry,setRetry]=useState(0);
   const [result,setResult]=useState<{key:string;data:PlayerPerformanceAnalysis|null;failed:boolean}|null>(null);
-  const params=new URLSearchParams({format});
+  const params=new URLSearchParams({format,extended:"1"});
   if(period!=="all"){params.set("year",String(year));if(period==="month")params.set("month",String(month));}
   const url="/api/groups/"+encodeURIComponent(groupId)+"/players/"+encodeURIComponent(playerId)+"/performance-analysis?"+params.toString();
   const key=url+"#"+retry;
+  const [comparison,setComparison]=useState("");
+  const [compareRetry,setCompareRetry]=useState(0);
+  const [compareResult,setCompareResult]=useState<{key:string;data:PlayerPerformanceAnalysis|null;failed:boolean}|null>(null);
+  const comparePlayer=players.find(p=>p.id===comparison&&p.id!==playerId);
+  const compareUrl=comparePlayer?"/api/groups/"+encodeURIComponent(groupId)+"/players/"+encodeURIComponent(comparePlayer.id)+"/performance-analysis?"+params.toString():null;
+  const compareKey=compareUrl?compareUrl+"#"+compareRetry:"";
+  useEffect(()=>{
+    if(!compareUrl)return;
+    const controller=new AbortController();let cancelled=false;
+    void (async()=>{try{
+      const response=await fetch(compareUrl,{signal:controller.signal});
+      if(!response.ok)throw new Error("comparison");
+      const payload=await response.json() as {analysis:PlayerPerformanceAnalysis};
+      if(!cancelled)setCompareResult({key:compareKey,data:payload.analysis,failed:false});
+    }catch{if(!cancelled)setCompareResult({key:compareKey,data:null,failed:true});}})();
+    return()=>{cancelled=true;controller.abort();};
+  },[compareUrl,compareKey]);
+
   useEffect(()=>{
     if(!activated)return;
     const controller=new AbortController();let cancelled=false;
@@ -166,8 +185,39 @@ function PlayerAnalysis({groupId,playerId,period,year,month}:{groupId:string;pla
             ["最高pt",data.stability.highest===null?"—":formatScore(data.stability.highest)],["最低pt",data.stability.lowest===null?"—":formatScore(data.stability.lowest)],
             ["得点標準偏差",decimal(data.stability.deviation)],["最大連続トップ",data.overall.count?data.stability.longestTop+"回":"—"],["最大連続ラス",data.overall.count?data.stability.longestLast+"回":"—"],
             ["最大ドローダウン",data.stability.drawdown===null?"—":data.stability.drawdown+"pt"]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="analysis-note">連続記録は開催日をまたぎ、対象外形式を除いた本人の半荘順です。</p></>:
-          <><AnalysisTable rows={[...data.stages.map((s,j)=>({label:["序盤","中盤","終盤"][j],stats:s})),{label:"ラス直後",stats:data.afterLast}]}/><p className="analysis-note">本人のSession内半荘順で3分割。疲労や実開始時刻を示すものではありません。</p></>}
+          i===4?<><AnalysisTable rows={[...data.stages.map((s,j)=>({label:["序盤","中盤","終盤"][j],stats:s})),{label:"ラス直後",stats:data.afterLast}]}/><p className="analysis-note">本人のSession内半荘順で3分割。疲労や実開始時刻を示すものではありません。</p></>:
+          !data.extended?<p>追加分析を取得できませんでした。</p>:
+          i===5?<PlacementAnalysis data={data.extended} count={data.overall.count}/>:
+          i===6?<MemberAnalysis data={data.extended}/>:
+          i===7?<ActivityAnalysis activity={data.extended.activity}/>:
+          <div className="analysis-comparison"><label>比較対象<select aria-label="比較対象" value={comparePlayer?.id??""} onChange={e=>setComparison(e.target.value)}><option value="">選択してください</option>{players.filter(p=>p.id!==playerId).map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}</select></label>
+            {comparePlayer?(compareResult?.key===compareKey&&compareResult.failed?<div role="alert">比較を読み込めませんでした。<Button variant="secondary" onClick={()=>setCompareRetry(v=>v+1)}>比較を再読み込み</Button></div>:compareResult?.key===compareKey&&compareResult.data?.extended?<Comparison left={data} right={compareResult.data} leftName={playerName} rightName={comparePlayer.displayName}/>:<p role="status">比較を読み込んでいます…</p>):null}</div>}
       </div>:null}
     </section>)}
   </section>;
+}
+
+function PlacementAnalysis({data,count}:{data:ExtendedPlayerAnalysis;count:number}){
+  const connected=data.placements.filter(p=>p.placement<=2).reduce((sum,p)=>sum+p.stats.count,0);
+  return <><div className="analysis-values"><div><span>連対率</span><strong>{ratio(connected,count)}</strong></div><div><span>2位時のトップとの差（平均精算pt）</span><strong>{decimal(data.secondGap.average)}</strong><small>対象 {data.secondGap.count} / 欠測 {data.secondGap.missing}</small></div></div><div className="analysis-rows">{data.placements.map(p=><div key={p.placement} className="analysis-stat"><strong>{p.placement}位 · {p.stats.count}半荘</strong><dl><div><dt>構成比</dt><dd>{ratio(p.stats.count,count)}</dd></div><div><dt>平均麻雀pt</dt><dd>{decimal(p.stats.average)}</dd></div><div><dt>累積麻雀pt</dt><dd>{p.stats.count?formatScore(p.stats.points):"—"}</dd></div><div><dt>プラス率</dt><dd>{ratio(p.positiveCount,p.stats.count)}</dd></div></dl></div>)}</div><p className="analysis-note">差は麻雀精算ptであり、素点差・チップではありません。</p></>;
+}
+function MemberStats({label,stats:s}:{label:string;stats:AnalysisCountedStats}){
+  return <div className="analysis-stat"><strong>{label} · {s.count}半荘 / {s.sessionCount} Session</strong>{s.count<10?<small className="analysis-note">少数母数・参考</small>:null}<dl><div><dt>平均麻雀pt</dt><dd>{decimal(s.average)}</dd></div><div><dt>累積麻雀pt</dt><dd>{s.count?formatScore(s.points):"—"}</dd></div><div><dt>トップ率</dt><dd>{ratio(s.topCount,s.count)}</dd></div><div><dt>ラス率</dt><dd>{ratio(s.lastCount,s.count)}</dd></div></dl></div>;
+}
+function MemberAnalysis({data}:{data:ExtendedPlayerAnalysis}){
+  const labels=(members:AnalysisMember[])=>members.map(m=>m.name).join("・");
+  return <><p className="analysis-note">保存済みの記録上の参加メンバー。同卓・休憩・支払額を示すものではありません。チップは含みません。</p>{!data.members.length?<p>対象データなし</p>:<details><summary>メンバー別（{data.members.length}人）</summary>{data.members.map(m=><details key={m.member.id} className="analysis-member"><summary>{m.member.name}</summary><MemberStats label="参加あり" stats={m.with}/><MemberStats label="参加なし" stats={m.without}/></details>)}</details>}{data.combinations.length?<details><summary>組み合わせ別（{data.combinations.length}組）</summary>{data.combinations.map(c=><MemberStats key={JSON.stringify(c.members.map(m=>m.id))} label={labels(c.members)} stats={c.stats}/>)}</details>:null}</>;
+}
+function ActivityAnalysis({activity:a}:{activity:AnalysisActivity|null}){
+  if(!a)return <p>活動頻度は全体形式のみ表示します。</p>;
+  const average=(n:number,d:number)=>d?decimal(n/d):"—";
+  const rows=[["Group開催数",a.groupCount],["参加数",a.participantCount],["参加率",ratio(a.participantCount,a.groupCount)],["平均半荘 / 参加Session",decimal(a.averageGames)],["週平均参加数",average(a.participantCount,a.weeks)],["月平均参加数",average(a.participantCount,a.months)],["平均開催間隔（日）",decimal(a.groupIntervals.average)],["最長開催間隔（日）",a.groupIntervals.longest??"—"],["平均参加間隔（日）",decimal(a.participantIntervals.average)],["最長参加間隔（日）",a.participantIntervals.longest??"—"]];
+  return <><p className="analysis-note">{a.from? a.from+"〜"+a.to+" / "+a.days+"日・"+a.weeks+"暦週・"+a.months+"暦月":"観測期間なし"}</p><div className="analysis-values">{rows.map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="analysis-note">週は月曜開始、部分週/月を含む。開催間隔 {a.groupIntervals.count}件、参加間隔 {a.participantIntervals.count}件。同日の別Sessionも数えます。</p><div className="analysis-weekdays">{a.byWeekday.map((n,i)=><div key={i}><span>{["月","火","水","木","金","土","日"][i]}</span><strong>{n}</strong></div>)}</div><details><summary>月別参加回数</summary>{a.byMonth.map(m=><div className="analysis-line" key={m.month}><span>{m.month}</span><strong>{m.count}回</strong></div>)}</details></>;
+}
+function Comparison({left,right,leftName,rightName}:{left:PlayerPerformanceAnalysis;right:PlayerPerformanceAnalysis;leftName:string;rightName:string}){
+  const values=(a:PlayerPerformanceAnalysis)=>{
+    const s=a.overall;return [s.count,a.extended?.sessionCount??"—",...([1,2,3,4].map(p=>ratio(a.extended?.placements.find(x=>x.placement===p)?.stats.count??0,s.count))),s.averagePlacement===null?"—":s.averagePlacement.toFixed(2),ratio(s.topCount,s.count),ratio(s.lastCount,s.count),decimal(s.average),s.average===null?"—":decimal(s.average*100)];
+  };
+  const l=values(left),r=values(right);
+  return <><div className="analysis-compare-grid"><strong>指標</strong><strong>{leftName}</strong><strong>{rightName}</strong>{["半荘数","Session数","1位","2位","3位","4位","平均順位","トップ率","ラス率","平均麻雀pt","100半荘換算pt"].map((label,i)=><div className="analysis-compare-row" key={label}><span>{label}</span><span>{l[i]}</span><span>{r[i]}</span></div>)}</div><p className="analysis-note">100半荘換算は平均麻雀pt×100。{left.overall.count<10||right.overall.count<10?"少数母数・参考。":""}異なる参加条件から雀力を断定しません。</p></>;
 }

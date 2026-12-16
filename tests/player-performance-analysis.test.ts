@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculatePlayerAnalysis, parseAnalysisFilter, readPlayerPerformanceAnalysis, type AnalysisGame, type AnalysisSession } from "../src/worker/player-performance-analysis";
+import { calculateExtendedAnalysis, calculatePlayerAnalysis, type ExtendedGame, type ExtendedSession, parseAnalysisFilter, readPlayerPerformanceAnalysis, type AnalysisGame, type AnalysisSession } from "../src/worker/player-performance-analysis";
 
 const all={year:null,month:null,format:"all"} as const;
 const s=(id:string,date:string,chip=0,chipRate=5):AnalysisSession=>({id,date,startedAt:date+"T00:00:00Z",chip,chipRate});
@@ -68,4 +68,43 @@ test("period validation and two bound SELECT statements, no per-game query",asyn
   assert.equal(r.overall.count,1);assert.equal(batches,1);assert.equal(prepared.length,2);
   for(const p of prepared){assert.match(p.sql,/s.group_id=\?/);assert.match(p.sql,/s.status='finalized'/);assert.deepEqual(p.binds.slice(0,4),["group","2026","01","player"]);}
   assert.throws(()=>calculatePlayerAnalysis([games[0],games[0]],[a],all),/integrity/);
+});
+
+const extendedGame=(game:AnalysisGame,otherIds:string[],top:number|null=20):ExtendedGame=>({...game,segmentIds:["self",...otherIds],members:[{id:"self",name:"Synthetic self",points:game.points,placement:game.placement},...otherIds.map((id,i)=>({id,name:"Synthetic "+id,points:top??0,placement:i===0&&top!==null&&game.placement!==1?1:3}))]});
+test("#376 rank buckets, saved top gap, combinations, absent member, distinct Sessions, observed zero month",()=>{
+  const x=s("x","2026-01-01"),y=s("y","2026-01-01"),z=s("z","2026-03-02"),other=s("other","2026-03-08");
+  const sessions:ExtendedSession[]=[{...x,participated:1},{...y,participated:1},{...z,participated:1},{...other,participated:0}];
+  const values=[extendedGame(g(x,1,10,3,1),["b","a"]),extendedGame(g(x,2,0,3,2,1),["a","b"],20),extendedGame(g(y,1,-4,4,2),["a","b","c"],null),extendedGame(g(z,1,-6,3,3,1),["c","b"])];
+  const result=calculateExtendedAnalysis(values,sessions,all,"self");
+  assert.deepEqual(result.placements.map(p=>[p.stats.count,p.stats.points,p.positiveCount]),[[1,10,1],[2,-4,0],[1,-6,0],[0,0,0]]);
+  assert.deepEqual(result.secondGap,{count:1,missing:1,average:20});
+  assert.equal(result.sessionCount,3);
+  assert.equal(result.combinations.reduce((sum,c)=>sum+c.stats.count,0),4);
+  assert.deepEqual(result.combinations[0].members.map(m=>m.id),["a","b"]);assert.equal(result.combinations[0].stats.sessionCount,1);
+  const member=result.members.find(m=>m.member.id==="c")!;
+  assert.deepEqual([member.with.count,member.with.points,member.with.sessionCount,member.without.count,member.without.points],[2,-10,2,2,10]);
+  const activity=result.activity!;
+  assert.deepEqual([activity.groupCount,activity.participantCount,activity.days,activity.weeks,activity.months],[4,3,67,10,3]);
+  assert.deepEqual(activity.byMonth,[{month:"2026-01",count:2},{month:"2026-02",count:0},{month:"2026-03",count:1}]);
+  assert.deepEqual(activity.byWeekday,[1,0,0,2,0,0,0]);
+  assert.deepEqual(activity.groupIntervals,{count:3,average:66/3,longest:60});
+  assert.deepEqual(activity.participantIntervals,{count:2,average:30,longest:60});
+  const filtered=calculateExtendedAnalysis(values,sessions,{...all,format:"4"},"self");
+  assert.equal(filtered.activity,null);assert.equal(filtered.sessionCount,1);assert.equal(filtered.combinations.length,1);
+  assert.equal(filtered.placements[1].stats.points,-4);
+  const empty=calculateExtendedAnalysis([],[],all,"self");assert.equal(empty.activity?.from,null);assert.equal(empty.activity?.groupCount,0);assert.equal(empty.secondGap.average,null);
+  assert.throws(()=>calculateExtendedAnalysis([{...values[0],segmentIds:["self","a","outside"]}],sessions,all,"self"),/member_integrity/);
+});
+test("#376 opt-in preserves legacy DTO and uses two bound reads",async()=>{
+  const game=extendedGame(g(a,1,10,3,1),["a","b"]);
+  const {members,segmentIds,...plain}=game;
+  const calls:{sql:string;bindings:unknown[]}[]=[];
+  const db={prepare(sql:string){const p={sql,bindings:[] as unknown[]};calls.push(p);return {bind(...values:unknown[]){p.bindings=values;return p;}};},
+    batch(statements:unknown[]){assert.equal(statements.length,2);return Promise.resolve([{success:true,results:[{...plain,memberJson:JSON.stringify(members),segmentJson:JSON.stringify(segmentIds)}]},{success:true,results:[{...a,participated:1},{...b,participated:0}]}]);}} as unknown as D1Database;
+  const result=await readPlayerPerformanceAnalysis(db,"group","self",all,true);
+  assert.equal(calls.length,2);assert.deepEqual(calls[0].bindings,["group","group","self"]);assert.deepEqual(calls[1].bindings,["group","self","self"]);
+  assert.equal(result.overall.points,10);assert.equal(result.sessions?.count,1);assert.equal(result.extended?.activity?.groupCount,2);
+  assert.equal(result.extended?.members.length,2);
+  assert.match(calls[0].sql,/gp.group_id=\?/);assert.match(calls[0].sql,/json_group_array/);
+  assert.ok(!JSON.stringify(result.extended).includes("memberJson"));
 });

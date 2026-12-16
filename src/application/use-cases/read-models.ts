@@ -142,4 +142,24 @@ export interface PlayerPerformanceAnalysis {
   sessions: { count: number; positiveCount: number; averageChip: number | null } | null;
   stages: AnalysisStats[];
   afterLast: AnalysisStats;
+  extended?: ExtendedPlayerAnalysis;
+}
+
+export interface AnalysisCountedStats extends AnalysisStats { sessionCount: number }
+export interface AnalysisMember { id: string; name: string }
+export interface AnalysisPlacementStats { placement: number; stats: AnalysisStats; positiveCount: number }
+export interface AnalysisInterval { count: number; average: number | null; longest: number | null }
+export interface AnalysisActivity {
+  groupCount: number; participantCount: number; averageGames: number | null;
+  from: string | null; to: string | null; days: number; weeks: number; months: number;
+  byMonth: { month: string; count: number }[]; byWeekday: number[];
+  groupIntervals: AnalysisInterval; participantIntervals: AnalysisInterval;
+}
+export interface ExtendedPlayerAnalysis {
+  placements: AnalysisPlacementStats[];
+  secondGap: { count: number; missing: number; average: number | null };
+  sessionCount: number;
+  members: { member: AnalysisMember; with: AnalysisCountedStats; without: AnalysisCountedStats }[];
+  combinations: { members: AnalysisMember[]; stats: AnalysisCountedStats }[];
+  activity: AnalysisActivity | null;
 }

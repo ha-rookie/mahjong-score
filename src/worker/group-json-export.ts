@@ -9,14 +9,17 @@ export class GroupExportError extends Error {
 // Every query uses the selected Group, including indirect references. Never SELECT *.
 const queries = {
   group: "SELECT id,name,starting_points,return_points,chip_rate,version,created_at,updated_at FROM groups WHERE id=?",
-  players: `WITH selected_group AS (SELECT ? AS id), referenced_players AS (
-    SELECT player_id FROM group_players WHERE group_id=(SELECT id FROM selected_group)
-    UNION SELECT sp.player_id FROM segment_players sp JOIN participant_segments ps ON ps.id=sp.segment_id JOIN sessions s ON s.id=ps.session_id WHERE s.group_id=(SELECT id FROM selected_group)
-    UNION SELECT gr.player_id FROM game_results gr JOIN games g ON g.id=gr.game_id JOIN sessions s ON s.id=g.session_id WHERE s.group_id=(SELECT id FROM selected_group)
-    UNION SELECT cr.player_id FROM chip_results cr JOIN sessions s ON s.id=cr.session_id WHERE s.group_id=(SELECT id FROM selected_group)
-    UNION SELECT gt.player_id FROM game_tags gt JOIN games g ON g.id=gt.game_id JOIN sessions s ON s.id=g.session_id WHERE s.group_id=(SELECT id FROM selected_group)
-    UNION SELECT pn.player_id FROM session_participant_notes pn JOIN sessions s ON s.id=pn.session_id WHERE s.group_id=(SELECT id FROM selected_group)
-  ) SELECT p.id,p.display_name,p.created_at,p.updated_at FROM players p JOIN referenced_players r ON r.player_id=p.id ORDER BY p.id`,
+  // D1 limits compound SELECT terms. EXISTS preserves the same six sources
+  // without UNION, duplicate Player rows, or additional batch statements.
+  players: `WITH selected_group AS (SELECT ? AS id)
+    SELECT p.id,p.display_name,p.created_at,p.updated_at FROM players p
+    WHERE EXISTS (SELECT 1 FROM group_players gp WHERE gp.player_id=p.id AND gp.group_id=(SELECT id FROM selected_group))
+       OR EXISTS (SELECT 1 FROM segment_players sp JOIN participant_segments ps ON ps.id=sp.segment_id JOIN sessions s ON s.id=ps.session_id WHERE sp.player_id=p.id AND s.group_id=(SELECT id FROM selected_group))
+       OR EXISTS (SELECT 1 FROM game_results gr JOIN games g ON g.id=gr.game_id JOIN sessions s ON s.id=g.session_id WHERE gr.player_id=p.id AND s.group_id=(SELECT id FROM selected_group))
+       OR EXISTS (SELECT 1 FROM chip_results cr JOIN sessions s ON s.id=cr.session_id WHERE cr.player_id=p.id AND s.group_id=(SELECT id FROM selected_group))
+       OR EXISTS (SELECT 1 FROM game_tags gt JOIN games g ON g.id=gt.game_id JOIN sessions s ON s.id=g.session_id WHERE gt.player_id=p.id AND s.group_id=(SELECT id FROM selected_group))
+       OR EXISTS (SELECT 1 FROM session_participant_notes pn JOIN sessions s ON s.id=pn.session_id WHERE pn.player_id=p.id AND s.group_id=(SELECT id FROM selected_group))
+    ORDER BY p.id`,
   groupPlayers: "SELECT group_id,player_id,active FROM group_players WHERE group_id=? ORDER BY player_id",
   sessions: "SELECT id,group_id,session_date,started_at,ended_at,status,note,starting_points,return_points,chip_rate,version,created_at,updated_at FROM sessions WHERE group_id=? ORDER BY started_at,id",
   participantSegments: "SELECT ps.id,ps.session_id,ps.sequence FROM participant_segments ps JOIN sessions s ON s.id=ps.session_id WHERE s.group_id=? ORDER BY ps.session_id,ps.sequence,ps.id",

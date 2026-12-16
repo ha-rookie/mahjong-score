@@ -217,3 +217,30 @@
 .analysis-compare-row { display:contents; }
 .analysis-compare-row span { border-top:1px solid var(--line); padding:5px 0; min-width:0; }
 .session-performance-analysis { margin:16px 0; }
+
+/* #379: distinguish primary metrics from supporting figures without changing values. */
+.analysis-positive { color:#087747; }
+.analysis-negative { color:#b02b35; }
+.analysis-primary { background:var(--surface); border-radius:8px; padding:6px; }
+.analysis-stat .analysis-primary dd,.analysis-values .analysis-primary strong,.analysis-chart-legend .analysis-primary strong { font-size:1.18rem; font-weight:750; line-height:1.35; }
+.player-performance-detail__summary .analysis-primary strong { font-size:1.55rem; }
+.analysis-stat dd,.analysis-values strong { font-size:.88rem; line-height:1.4; }
+.analysis-count-emphasis { font-size:1.05rem; font-weight:750; }
+.analysis-after-last { border:2px solid var(--teal); }
+.analysis-diverging { position:relative; height:12px; background:var(--surface); border-radius:4px; margin:8px 0; }
+.analysis-diverging::before { content:""; position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--muted); }
+.analysis-diverging span { position:absolute; top:2px; height:8px; background:currentColor; border-radius:3px; }
+.analysis-compare-row.analysis-primary span { font-weight:750; font-size:1rem; background:var(--surface); }
+.analysis-chart { min-width:0; }
+.analysis-chart .analysis-trend { background:rgba(255,255,255,.78); border-radius:8px; color:#26362f; }
+.analysis-axis-label,.analysis-endpoint { font-size:10px; font-variant-numeric:tabular-nums; }
+.analysis-axis-label { fill:currentColor; }
+.analysis-endpoint { font-weight:700; }
+.analysis-chart-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
+.analysis-legend-item { padding:6px; min-width:0; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:8px; }
+.analysis-legend-name { display:flex; align-items:center; flex-wrap:wrap; gap:4px; font-size:.76rem; }
+.analysis-legend-name svg { flex:none; }
+.analysis-legend-item strong { display:block; margin-top:3px; font-size:1rem; font-variant-numeric:tabular-nums; }
+.analysis-series-select select { display:block; width:100%; }
+.analysis-session-heading { font-size:1.15rem; margin:10px; }
+.analysis-stat dl,.analysis-values { align-items:start; }

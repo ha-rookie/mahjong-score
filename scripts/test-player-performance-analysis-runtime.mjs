@@ -263,6 +263,10 @@ try {
     const result=await evaluate("(()=>{const c=document.querySelector("+JSON.stringify(selector)+");if(!c)return null;const groups=[...c.querySelectorAll('.analysis-chart-series')],legend=[...c.querySelectorAll('.analysis-legend-item')];return {count:groups.length,legend:legend.length,zero:!!c.querySelector('.analysis-zero-line'),axis:c.querySelector('.analysis-trend').textContent.includes('累積pt'),matches:groups.every(g=>{const l=legend.find(v=>v.dataset.series===g.dataset.series),p=g.querySelector('polyline'),k=l?.querySelector('line');return !!p&&!!k&&p.getAttribute('stroke')===k.getAttribute('stroke')&&p.getAttribute('stroke-dasharray')===k.getAttribute('stroke-dasharray')&&g.dataset.marker===l.dataset.marker;}),unique:new Set(groups.map(g=>g.querySelector('polyline')?.getAttribute('stroke'))).size,finite:!c.querySelector('.analysis-trend').outerHTML.includes('NaN')};})()");
     assert.deepEqual(result,{count,legend:count,zero:true,axis:true,matches:true,unique:count,finite:true});
   };
+  const verifyPlotGeometry=async(selector)=>{
+    const result=await evaluate("(()=>{const c=document.querySelector("+JSON.stringify(selector)+"),svg=c?.querySelector('.analysis-trend');if(!svg)return null;const zero=svg.querySelector('.analysis-zero-line'),left=Number(zero.getAttribute('x1')),right=Number(zero.getAttribute('x2')),width=svg.viewBox.baseVal.width;const groups=[...svg.querySelectorAll('.analysis-chart-series')];const legends=[...c.querySelectorAll('.analysis-legend-item')];return {horizontal:[...svg.querySelectorAll('line')].every(l=>l.getAttribute('y1')===l.getAttribute('y2')),onlyGrid:[...svg.querySelectorAll('line')].every(l=>l.matches('.analysis-grid-line,.analysis-zero-line')),noEndpoints:!svg.querySelector('.analysis-endpoint'),wide:(right-left)/width>=0.8,within:groups.every(g=>[...g.querySelectorAll('polyline')].every(p=>p.getAttribute('points').split(' ').every(q=>Number(q.split(',')[0])>=left-.01&&Number(q.split(',')[0])<=right+.01))),legendRows:legends.every(l=>{const n=l.querySelector('.analysis-legend-name'),v=l.querySelector('strong'),nr=n.getBoundingClientRect(),vr=v.getBoundingClientRect();return nr.right<=vr.left+.5&&vr.right<=l.getBoundingClientRect().right+.5&&!/^\\d+\\./.test(n.textContent.trim());})};})()");
+    assert.deepEqual(result,{horizontal:true,onlyGrid:true,noEndpoints:true,wide:true,within:true,legendRows:true});
+  };
   await click("通算成績を見る");
   await click("合成p1");
   await wait(()=>evaluate("Boolean(document.querySelector('.player-analysis')&&document.querySelector('.player-performance-detail__summary'))"),"player detail");
@@ -272,6 +276,7 @@ try {
   await wait(()=>evaluate("Boolean(document.querySelector('.analysis-trend'))"),"real analysis SVG");
   assert.equal(await evaluate("window.__analysisCalls.length"),1);
   await verifyChart(".player-analysis .analysis-chart",3);
+  await verifyPlotGeometry(".player-analysis .analysis-chart");
   assert.ok(await evaluate("Number(document.querySelector('[data-series=final] polyline').getAttribute('stroke-width'))>Number(document.querySelector('[data-series=mahjong] polyline').getAttribute('stroke-width'))"));
   assert.ok(await evaluate("document.querySelector('.analysis-legend-item[data-series=mahjong]').textContent.includes('+24pt')"));
   await toggle("成績推移");await toggle("成績推移");
@@ -342,13 +347,16 @@ try {
   };
   await projection([{label:"2026-01",mahjong:0,chip:0,final:0}]);
   await verifyChart(".player-analysis .analysis-chart",3);
+  await verifyPlotGeometry(".player-analysis .analysis-chart");
   assert.ok(await evaluate("Array.from(document.querySelectorAll('.player-analysis .analysis-chart-series')).every(g=>g.querySelector('polyline').getAttribute('points').split(' ').length===2)"));
   await projection([{label:"2026-01",mahjong:8,chip:null,final:null},{label:"2026-02",mahjong:-8,chip:4,final:-4},{label:"2026-03",mahjong:4,chip:null,final:null},{label:"2026-04",mahjong:0,chip:0,final:0}]);
   assert.ok(await evaluate("document.querySelectorAll('.player-analysis .analysis-chart-series[data-series=chip] polyline').length===3"));
   await verifyChart(".player-analysis .analysis-chart",3);
+  await verifyPlotGeometry(".player-analysis .analysis-chart");
   await projection(Array.from({length:120},(_,i)=>({label:String(2016+Math.floor(i/12))+"-"+String(i%12+1).padStart(2,"0"),mahjong:i-60,chip:60-i,final:0})));
   assert.equal(await evaluate("document.querySelector('.player-analysis .analysis-chart-series[data-series=mahjong] polyline').getAttribute('points').split(' ').length"),121);
   await verifyChart(".player-analysis .analysis-chart",3);
+  await verifyPlotGeometry(".player-analysis .analysis-chart");
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"120 points 320px overflow");
   await evaluate("window.__trendFixture=null");
   console.log("ANALYSIS-UI-379 EDGE PASS: one point/all zero, tied endpoints, crossed/missing series and 120 points");
@@ -383,6 +391,9 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.session-performance-analysis .analysis-chart-series polyline').length"),4);
   assert.ok(await evaluate("document.querySelector('.session-performance-analysis').textContent.includes('合成p4')"));
   await verifyChart(".session-performance-analysis .analysis-chart",4);
+  await verifyPlotGeometry(".session-performance-analysis .analysis-chart");
+  assert.ok(await evaluate("(()=>{const c=document.querySelector('.session-performance-analysis .analysis-chart'),svg=c.querySelector('.analysis-trend'),zero=svg.querySelector('.analysis-zero-line'),right=Number(zero.getAttribute('x2')),ticks=[...svg.querySelectorAll('.analysis-x-tick')];const count=svg.querySelector('.analysis-chart-series polyline').getAttribute('points').split(' ').length;return ticks.length===count&&ticks[0].textContent==='開始'&&ticks.slice(1).every((t,i)=>Number(t.textContent)===i+1)&&[...svg.querySelectorAll('.analysis-chart-series polyline')].every(p=>Number(p.getAttribute('points').split(' ').at(-1).split(',')[0])===right);})()"),"Session axis labels and final data point");
+
   await evaluate("document.querySelector('.session-performance-analysis details summary').click()");
   assert.equal(await evaluate("document.querySelector('.session-performance-analysis details').open"),true);
   await evaluate("document.querySelector('.session-performance-analysis details summary').click()");
@@ -390,6 +401,8 @@ try {
   await page("Emulation.setDeviceMetricsOverride",{width:420,height:900,deviceScaleFactor:1,mobile:true});
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 420px overflow");
   await page("Emulation.setDeviceMetricsOverride",{width:320,height:800,deviceScaleFactor:1,mobile:true});
+  await verifyPlotGeometry(".session-performance-analysis .analysis-chart");
+  console.log("ANALYSIS-UI-381 PASS: no endpoint leaders or numbers, wider real plot, compact matching legends, full short Session axis, 320/420px");
   console.log("ANALYSIS-UI-379 PASS: axes, exact legend styles, primary hierarchy, always visible Session and numeric details");
   assert.ok(await evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Session 320px overflow");
   assert.deepEqual(await exportStable("g-browser","u-browser"),browserBefore);

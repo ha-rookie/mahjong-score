@@ -233,14 +233,13 @@
 .analysis-compare-row.analysis-primary span { font-weight:750; font-size:1rem; background:var(--surface); }
 .analysis-chart { min-width:0; }
 .analysis-chart .analysis-trend { background:rgba(255,255,255,.78); border-radius:8px; color:#26362f; }
-.analysis-axis-label,.analysis-endpoint { font-size:10px; font-variant-numeric:tabular-nums; }
+.analysis-axis-label { font-size:10px; font-variant-numeric:tabular-nums; }
 .analysis-axis-label { fill:currentColor; }
-.analysis-endpoint { font-weight:700; }
-.analysis-chart-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
-.analysis-legend-item { padding:6px; min-width:0; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:8px; }
-.analysis-legend-name { display:flex; align-items:center; flex-wrap:wrap; gap:4px; font-size:.76rem; }
+.analysis-chart-legend { display:grid; grid-template-columns:minmax(0,1fr); gap:0; margin:8px 0; }
+.analysis-legend-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 4px; min-width:0; border-bottom:1px solid var(--line); }
+.analysis-legend-name { display:flex; align-items:center; gap:6px; min-width:0; overflow-wrap:anywhere; font-size:.82rem; }
 .analysis-legend-name svg { flex:none; }
-.analysis-legend-item strong { display:block; margin-top:3px; font-size:1rem; font-variant-numeric:tabular-nums; }
+.analysis-legend-item strong { display:block; flex:none; font-size:1rem; font-variant-numeric:tabular-nums; }
 .analysis-series-select select { display:block; width:100%; }
 .analysis-session-heading { font-size:1.15rem; margin:10px; }
 .analysis-stat dl,.analysis-values { align-items:start; }
